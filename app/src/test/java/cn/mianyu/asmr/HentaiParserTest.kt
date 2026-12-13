@@ -1,0 +1,181 @@
+package cn.mianyu.asmr
+
+import cn.mianyu.asmr.data.*
+import kotlinx.serialization.encodeToString
+import org.junit.Assert.*
+import org.junit.Test
+
+class HentaiParserTest {
+    private val base=HentaiLinks.ROOT
+    private val list=HentaiLinks.DEFAULT
+    private val page=base+"rj452-voice.html"
+    private val mp3="https://cdn.hentaiasmr.moe/mf/71/1.mp3"
+    private val second="https://cdn.hentaiasmr.moe/mf/71/2.mp3"
+    private fun card(id:String="rj452-voice",name:String="ASMR 轻敲",css:String="category-asmr",extra:String="") =
+        """<article class="loop-video type-post $css"><a href="/$id.html" title="$name">
+        <span class="duration">01:13:24</span><header class="entry-header"><span>$name</span>
+        <span class="rjcodes">编号</span></header></a>$extra</article>"""
+    private fun detail(player:String, extra:String="",title:String="轻敲", css:String="category-asmr") =
+        """<html><head><link rel="canonical" href="$page"><meta name="description" content="Adult only"></head>
+        <body><nav>ASMR R18</nav><header class="entry-header"><h2 class="entry-title">$title</h2></header>
+        <article id="post-71" class="$css"><meta itemprop="duration" content="PT1H10M2S">
+        $player $extra</article><aside><article class="loop-video" data-age="R18"></article></aside></body></html>"""
+    private fun script(vararg links: String) = """<script>const playlist = [];
+        ~REPLACE
+        jwplayer("player").setup({playlist: playlist});</script>""".replace("~REPLACE", links.mapIndexed { i,url ->
+            "playlist.push({ file: '$url', image: 'https://else.invalid/1.png', title: 'Track "+(i+1)+"' });"
+        }.joinToString("\n"))
+
+    @Test fun canonicalLinksLegacyLinksAndShares() {
+        assertEquals(page,HentaiLinks.work(page+"?ignored=1#part"))
+        assertEquals(page,HentaiLinks.shared("分享："+page+"。"))
+        assertEquals("rj452",HentaiLinks.id(page))
+        assertEquals(base+"rj452.html",HentaiLinks.work("RJ452"))
+        assertEquals(page,HentaiLinks.permittedRedirect(base+"rj452.html",page,false))
+        assertNull(HentaiLinks.permittedRedirect(page,"/rj453.html",false))
+        assertNull(HentaiLinks.permittedRedirect(page,"https://example.net/rj452.html",false))
+        assertEquals("d_987",HentaiLinks.id(base+"d_987-%E8%BD%BB.html"))
+        assertEquals("bj456",HentaiLinks.id("BJ456"))
+    }
+    @Test fun noCrossOriginPathsOrArbitraryDownloads() {
+        for (u in listOf("http://hentaiasmr.moe/rj1.html","https://user@hentaiasmr.moe/rj1.html",
+            "https://hentaiasmr.moe.example.com/rj1.html",base+"rj1-%2fabc.html",base+"rj1-%5Cevil.html",
+            "https://hentaiasmr.moe:444/rj99.html","https://127.0.0.1/rj1.html","javascript:void(0)",
+            base+"video-unrelated.html",base+"wp-admin/rj123.html",base+"rj1-/p.html")) assertNull(u,HentaiLinks.work(u))
+        for (u in listOf("https://evil.hentaiasmr.moe/mf/1/1.mp3","https://example.org/mf/1/1.mp3",page,
+            "https://cdn.hentaiasmr.moe/mf/71/1.m3u8","https://cdn.hentaiasmr.moe/mf/71/1.mp4",
+            "https://cdn.hentaiasmr.moe/mf/71/1.exe","https://cdn.hentaiasmr.moe/x/%2e%2e/a.mp3")) assertNull(HentaiLinks.media(u))
+        assertNotNull(HentaiLinks.media(mp3))
+        assertNotNull(HentaiLinks.media(mp3.replace("cdn.","cdn-otome.")))
+        assertNull(HentaiLinks.permittedRedirect(mp3,page,true))
+    }
+
+    @Test fun paginationOnlyFollowsOnePageInSameCategory() {
+        val p=HentaiParser.list(list,card()+card()+card("rj453","ASMR 采耳","tag-asmr","<span class=age>R18</span>")+
+            """<a rel="next" href="/category/otome/page/2"></a><a href="/category/asmr/page/4">4</a>
+            <a href="/category/asmr/page/2">2</a>""")
+        assertEquals(2,p.cards.size)
+        assertEquals(list+"/page/2",p.next)
+        assertEquals(Rating.SITE,p.cards[0].grade)
+        assertEquals(Rating.ADULT,p.cards[1].grade)
+        assertEquals(4404L,p.cards[0].seconds)
+        assertEquals(2,p.append(p).cards.size)
+        assertNull(HentaiLinks.next(list,list+"/page/99"))
+        assertNull(HentaiLinks.listing(list+"?filter=popular"))
+        assertNull(HentaiLinks.listing(base+"wp-admin/admin-ajax.php"))
+        val q=HentaiLinks.search("轻敲 & 放松")!!
+        assertEquals(q,HentaiLinks.listing(q))
+        assertNull(HentaiLinks.next(q,base+"page/2/?s=other"))
+        assertNull(HentaiLinks.listing(base+"?s=x&s=y"))
+    }
+
+    @Test fun labelsComeFromTheWorkNotFromMenusOrDescription() {
+        val data=card("rj1","安静录音","tag-asmr")+card("rj2","访谈 ASMR")+card("rj3","耳かき","tag-binaural")+
+            card("rj4","普通音频","tag-binaural")+card("rj5","ASMR","category-asmr tag-underage")+
+            card("rj6","ASMR","tag-asmr tag-schoolgirl")+card("rj7","ASMR 播客")+
+            card("rj8","ASMR 海浪")+card("rj9","ASMR","tag-asmr tag-all-ages")+
+            card("rj10","ASMR","tag-asmr tag-ロリ")
+        val s=HentaiParser.list(list,"<nav>ASMR R18</nav>"+data)
+        assertEquals(listOf("rj1","rj3"),s.cards.map { it.code })
+        assertTrue(s.cards.all { it.grade==Rating.SITE })
+        val w=HentaiParser.detail(page,detail(script(mp3)))
+        assertEquals(Rating.SITE,w.rating)
+        assertFalse(w.allowed(false))
+        assertTrue(w.allowed(true))
+        assertEquals("分级未注明",w.rating.label)
+    }
+
+    @Test fun livePlayerOrderDedupAndNoRelatedOrTrackingLinks() {
+        val extra="""<meta itemprop="contentURL" content="$mp3">
+         <a href="https://cdn.hentaiasmr.moe/mf/71/33.mp3">ad</a>
+         <img src="https://example.org/t"><div class="related">~MARK</div>
+         <script>var file="https://cdn.hentaiasmr.moe/mf/71/42.mp3"</script>""".replace("~MARK",script(mp3.replace("1.mp3","12.mp3")))
+        val w=HentaiParser.detail(page,detail(script(second,mp3,second,mp3.replace("/71/","/321/"),
+            "https://evil.example.org/mf/71/5.mp3"),extra))
+        assertEquals(listOf(second,mp3),w.tracks.map { it.url })
+        assertEquals(listOf("音轨 01","音轨 02"),w.tracks.map { it.name })
+        assertEquals(4202L,w.duration)
+        assertEquals(0L,w.tracks.first().seconds)
+        assertEquals(w,codec.decodeFromString<Work>(codec.encodeToString(w)))
+        assertTrue(w.cover.isEmpty())
+    }
+
+    @Test fun legacyArrayAndEscapedJavascriptWithoutExecution() {
+        val js="""<script>jwplayer("player").setup({"playlist":[
+          {"file":"https:\/\/cdn.hentaiasmr.moe\/mf\/71\/1.mp3?a=1\u0026b=2","title":"\u8F7B\u6572","duration":16},
+          {"file":"$second","title":"Two &amp; Three","duration":"1:20"}
+        ]});</script>"""
+        val w=HentaiParser.detail(page,detail(js))
+        assertEquals(listOf("轻敲","Two & Three"),w.tracks.map {it.name})
+        assertEquals(listOf(16L,80L),w.tracks.map {it.seconds})
+        assertTrue(w.tracks[0].url.endsWith("?a=1&b=2"))
+        assertThrows(SourceError::class.java) {
+            HentaiParser.detail(page,detail("""<script>jwplayer();playlist.push({file:'$mp3'+hook()});</script>"""))
+        }
+    }
+
+    @Test fun singleAudioMetadataAndDirectSourceAreSupported() {
+        val a=HentaiParser.detail(page,detail("""<audio><source src="$mp3"/></audio>"""))
+        assertEquals(4202L,a.tracks.single().seconds)
+        val b=HentaiParser.detail(page,detail("""<meta itemprop="contentURL" content="$mp3">"""))
+        assertEquals(mp3,b.tracks.single().url)
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail("""<a href="$mp3">ad</a>""")) }
+    }
+    @Test fun singleM4aPlayerIgnoresHtmlDownloadManagerWithDuplicateId() {
+        val m4a="https://cdn.hentaiasmr.moe/oto/71/RJ452-1.m4a"
+        val html="""<meta itemprop="contentURL" content="$m4a">
+            <script>jwplayer("player").setup({file: "$m4a", image: "poster.webp",autostart:false});</script>
+            <a id="tracking-url" class="button-track" href="/download/index.html?tracks=bad">Download</a>
+            <a id="tracking-url" class="button-track" href="$m4a">Listen</a>"""
+        val audio=HentaiParser.detail(page,detail(html)).tracks.single()
+        assertEquals(m4a,audio.url)
+        assertEquals("m4a",audio.extension)
+        val direct=HentaiParser.detail(page,detail("""<script>jwplayer("p").setup({file:"$m4a"});</script>"""))
+        assertEquals(m4a,direct.tracks.single().url)
+        assertNull(HentaiLinks.media(m4a.replace("RJ452","RJ999"),page))
+    }
+    @Test fun partnerRequiresTheSameWorkIdAndExactPlayerDirectory() {
+        val prefix="https://raw.kiko-play-niptan.one/media/stream/"
+        val valid=prefix+"daily/2024-01-01/RJ452/mp3/01%20file.mp3"
+        val validAlt=prefix+"hvdb/501-999/RJ452/part1/sample.mp3"
+        assertEquals(valid,HentaiLinks.media(valid,page))
+        assertEquals(validAlt,HentaiLinks.media(validAlt,page))
+        for (url in listOf(valid.replace("RJ452","RJ128"),valid.replace("daily","external"),
+            valid+"?other=1",valid.replace("raw.","cdn."),valid.replace("01%20","01%2f"),valid.replace("2024-01-01","x")))
+            assertNull(HentaiLinks.media(url,page))
+        assertNull(HentaiLinks.media(valid))
+        assertNull(HentaiLinks.permittedRedirect(valid,validAlt,true,page))
+    }
+    @Test fun conflictingAgePolicyAndAlbumIdentityFailClosed() {
+        for (title in listOf("ASMR 未成年","ASMR 播客","ASMR 访谈","R18 ASMR 全年龄","ASMR 17歳","ASMR schoolgirl")) {
+            assertThrows(SiteExcluded::class.java) { HentaiParser.detail(page,detail(script(mp3),title=title)) }
+        }
+        assertThrows(SiteExcluded::class.java) { HentaiParser.detail(page,detail(script(mp3),title="音乐",css="tag-stereo")) }
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail(script(mp3)).replace("rj452","rj123")) }
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,"<title>Just a moment...</title>") }
+        assertThrows(SourceError::class.java) { HentaiParser.list(list,"<title>not our layout</title>") }
+        assertTrue(HentaiParser.list(list,"<section class='no-results'></section>").cards.isEmpty())
+    }
+    @Test fun siteNeverEntersFeedSearchOrRecommendationEvenWhenRated() {
+        val ungraded=HentaiParser.detail(page,detail(script(mp3)))
+        val rated=HentaiParser.detail(page,detail(script(mp3),title="R18 ASMR"))
+        assertEquals(Rating.ADULT,rated.rating)
+        for (w in listOf(ungraded,rated)) {
+            assertTrue(w.eligible)
+            assertFalse(w.allowed(false))
+            assertFalse(w.copy(rating=Rating.ALL).eligible)
+            assertFalse(w.copy(origin="random").eligible)
+            assertFalse(w.copy(tracks=listOf(Track("other","https://example.org/song.mp3"))).eligible)
+            for (feed in Feed.entries) assertTrue(selectWorks(feed,listOf(w),true).isEmpty())
+            assertTrue(Catalog(works=listOf(w)).forSection(true).works.isEmpty())
+            assertTrue(Catalog(works=listOf(w)).forAsmrLibrary(false).works.isEmpty())
+        }
+    }
+    @Test fun fileKeysSurviveReorderingButNeverAliasAnotherRecording() {
+        val original=HentaiParser.detail(page,detail(script(mp3,second)))
+        val revised=HentaiParser.detail(page,detail(script(second,mp3+"?v=2")))
+        assertEquals(original.key(0),revised.key(1))
+        assertNotEquals(original.key(0),revised.key(0))
+        assertTrue(original.key(0).matches(Regex("[a-z0-9_]+")))
+    }
+}

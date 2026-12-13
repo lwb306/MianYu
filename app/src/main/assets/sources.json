@@ -1,0 +1,11 @@
+{
+  "feeds": [
+    "https://www.ximalaya.com/album/130624206.xml",
+    "https://www.ximalaya.com/album/46537997.xml",
+    "https://feed.firstory.me/rss/user/ckobm0jwi48j40828ygkglaee"
+  ],
+  "adultFeeds": [
+    "https://feed.firstory.me/rss/user/cmlw3vmzl03zi01z19fw2dght",
+    "https://feeds.soundon.fm/podcasts/8b622b30-149d-44df-bdb2-e244e97734de.xml"
+  ]
+}

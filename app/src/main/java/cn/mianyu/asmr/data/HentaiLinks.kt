@@ -1,0 +1,113 @@
+package cn.mianyu.asmr.data
+
+import java.util.Locale
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** Separate from RSS. Site pages may never redirect into arbitrary public media, or vice versa. */
+object HentaiLinks {
+    const val ROOT = "https://hentaiasmr.moe/"
+    const val ORIGIN = "hentaiasmr.moe"
+    const val DEFAULT = ROOT+"category/asmr"
+    private val root = ROOT.toHttpUrl()
+    private val pages = setOf(ORIGIN, "www.$ORIGIN")
+    private const val PARTNER = "raw.kiko-play-niptan.one"
+    private val calendar = Regex("""\d{4}-\d{2}-\d{2}""")
+    private val bucket = Regex("""\d{1,10}-\d{1,10}""")
+    private val audio = setOf("cdn.$ORIGIN", "cdn-otome.$ORIGIN")
+    private const val CODE = """(?:rj|bj|vj|d_)[0-9]{1,12}"""
+    private val number=Regex(CODE,RegexOption.IGNORE_CASE)
+    private val detail=Regex("""/($CODE)(?:-[^/?#\\]+)?\.html/?""", RegexOption.IGNORE_CASE)
+    private val lists=Regex("""/(?:category/(?:asmr|chinese|english|otome)|tag/asmr)(?:/page/[1-9]\d{0,3})?/?""")
+    private val searchPath=Regex("""/(?:page/[1-9]\d{0,3}/?)?""")
+    private val share=Regex("""https://(?:www\.)?hentaiasmr\.moe/$CODE(?:-[^\s?#/\\]{1,2048}?)?\.html/?(?=[?#\s，。；、）)》】"'<>]|$)""",RegexOption.IGNORE_CASE)
+    private val encodedDot=Regex("""(?i)%2e""")
+    private val invalid=Regex("""(?i)%(?:00|2f|5c|0d|0a|23|3f|25)|%(?![0-9a-f]{2})""")
+    private val audioPath=Regex("""(?i)/(?:[a-z0-9._-]+/){1,6}[a-z0-9_().-]+\.(?:mp3|m4a|aac|ogg|flac|wav|opus)""")
+    private fun resolve(raw: String,base: String=ROOT): HttpUrl? {
+        val input=raw.trim()
+        if (input.length !in 1..3072 || input.any { it.code<32 || it=='\\' } ||
+            input.startsWith("///") || input.startsWith("http:",true) || '@' in input.substringBefore('?') ||
+            input.contains("/../") || encodedDot.containsMatchIn(input.substringBefore('?'))) return null
+        val parent=if (base==ROOT) root else base.toHttpUrlOrNull() ?: return null
+        val url=parent.resolve(input)?.newBuilder()?.fragment(null)?.build() ?: return null
+        if (!SiteLinks.valid(url) || invalid.containsMatchIn(url.encodedPath) || "//" in url.encodedPath ||
+            url.pathSegments.any { s -> s.any { it.code < 32 } }) return null
+        return url
+    }
+    fun work(value: String): String? {
+        val raw=value.trim()
+        val url=resolve(if (number.matches(raw)) "/"+raw.lowercase(Locale.ROOT)+".html" else raw) ?: return null
+        if (url.host !in pages || !detail.matches(url.encodedPath)) return null
+        // Title-bearing slugs are canonical, not interchangeable with a guessed /RJ.html.
+        return url.newBuilder().query(null).build().toString()
+    }
+    fun shared(text: String): String? = share.find(text.take(4096))?.value?.let(::work)
+    fun id(page: String): String? = work(page)?.toHttpUrlOrNull()?.let {
+        detail.matchEntire(it.encodedPath)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
+    }
+    fun search(term: String): String? {
+        val q=term.trim()
+        if (q.length !in 1..80 || q.any { it.code < 32 }) return null
+        return root.newBuilder().addQueryParameter("s",q).build().toString()
+    }
+    fun listing(value: String,base: String=ROOT): String? {
+        val url=resolve(value,base) ?: return null
+        if (url.host !in pages) return null
+        if (url.query==null && lists.matches(url.encodedPath)) return url.toString()
+        if (url.querySize!=1 || url.queryParameterName(0)!="s" || !searchPath.matches(url.encodedPath)) return null
+        val term=url.queryParameter("s") ?: return null
+        return url.toString().takeIf { search(term)!=null }
+    }
+    fun next(from: String, link: String): String? {
+        val prior=listing(from)?.toHttpUrlOrNull() ?: return null
+        val url=listing(link,from)?.toHttpUrlOrNull() ?: return null
+        fun HttpUrl.section()=encodedPath.substringBefore("/page/").trimEnd('/')
+        fun HttpUrl.page()=encodedPath.trimEnd('/').substringAfterLast("/page/","1").toIntOrNull() ?: 1
+        return url.toString().takeIf {
+            url.section()==prior.section() && url.queryParameter("s")==prior.queryParameter("s") &&
+                url.page()==prior.page()+1
+        }
+    }
+    /** Some older language editions name a separate host in their player. Accept only the
+     * two observed player layouts, and bind the RJ path component to this exact work. */
+    fun media(value: String, page: String?=null): String? {
+        val url=resolve(value) ?: return null
+        if (url.host==PARTNER) {
+            val code=page?.let(::id) ?: return null
+            val pieces=url.pathSegments
+            if (pieces.size !in 6..11 || pieces[0]!="media" || pieces[1]!="stream" ||
+                !pieces[4].equals(code,true) || !code.startsWith("rj") || url.query!=null ||
+                pieces.any { it.isBlank() || it=="." || it==".." || it.length>255 } ||
+                !pieces.last().endsWith(".mp3",true)) return null
+            if (when(pieces[2]) {
+                    "daily" -> !calendar.matches(pieces[3])
+                    "hvdb" -> !bucket.matches(pieces[3])
+                    else -> true
+                }) return null
+        } else {
+            if (url.host !in audio || !audioPath.matches(url.encodedPath)) return null
+            val file=url.pathSegments.last()
+            if (page!=null && file.startsWith("RJ",true) && !file.substringBefore('-').equals(id(page),true))
+                return null
+        }
+        return SiteLinks.media(url.toString())
+    }
+    fun isCdn(url: HttpUrl) = url.host in audio || url.host==PARTNER
+    fun referrer(url: HttpUrl,page: String?) = if (url.host==PARTNER) ROOT else page ?: ROOT
+    fun identity(url: String) = url.substringBefore('?')
+    fun permittedRedirect(old: String, target: String, stream: Boolean, page: String?=null): String? {
+        val link=resolve(target,old)?.toString() ?: return null
+        if (stream) {
+            if (old.toHttpUrlOrNull()?.host==PARTNER || link.toHttpUrlOrNull()?.host==PARTNER) return null
+            return media(link,page)
+        }
+        val code=id(old)
+        if (code!=null) return work(link)?.takeIf { id(it)==code }
+        val previous=listing(old)?.toHttpUrlOrNull() ?: return null
+        val next=listing(link)?.toHttpUrlOrNull() ?: return null
+        return next.toString().takeIf { previous.encodedPath.trimEnd('/')==next.encodedPath.trimEnd('/') &&
+            previous.queryParameter("s")==next.queryParameter("s") }
+    }
+}
