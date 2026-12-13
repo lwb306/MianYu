@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -17,10 +18,12 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cn.mianyu.asmr.R
 import cn.mianyu.asmr.data.*
+import cn.mianyu.asmr.translation.JapaneseText
 
 @Composable
 fun DetailSheet(work: Work) {
     val vm = LocalVM.current
+    val translatable=remember(work) { work.hasJapanese() }
     val downloads by vm.downloads.items.collectAsStateWithLifecycle()
     val history by vm.library.history.collectAsStateWithLifecycle()
     val saved = history.firstOrNull { it.work.id==work.id }
@@ -33,6 +36,7 @@ fun DetailSheet(work: Work) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     Text(if (work.builtIn) "内置声景" else if (work.sample) "试听片段" else "作品详情",Modifier.weight(1f),
                         color=Text,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                    if (translatable) TranslationSwitch(Modifier.padding(end=4.dp).testTag("detail-language"))
                     if (work.fromHentai) {
                         if (vm.site.busy) Spinner(18)
                         else RoundAction(R.drawable.ic_refresh_cw,"刷新音轨",size=18,color=Sub) { vm.site.detail(work.page) }
@@ -45,8 +49,8 @@ fun DetailSheet(work: Work) {
                     Artwork(work,Modifier.size(104.dp).clip(RoundedCornerShape(18.dp)))
                     Spacer(Modifier.width(15.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(work.title,color=Text,fontSize=18.sp,lineHeight=25.sp,fontWeight=FontWeight.SemiBold,
-                            maxLines=4,overflow=TextOverflow.Ellipsis)
+                        Text(work.display(),color=Text,fontSize=18.sp,lineHeight=25.sp,fontWeight=FontWeight.SemiBold,
+                            maxLines=if(translatable) Int.MAX_VALUE else 4,overflow=TextOverflow.Ellipsis)
                         Spacer(Modifier.height(7.dp))
                         Text(if(work.fromHentai) work.author+" · "+work.id.removePrefix("ha_").uppercase() else work.author,
                             fontSize=12.sp,color=Sub)
@@ -59,6 +63,8 @@ fun DetailSheet(work: Work) {
                 if (work.categories.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top=16.dp),
                         horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        if (translatable) Text("内容分类",Modifier.align(Alignment.CenterVertically).padding(end=2.dp),
+                            fontSize=12.sp,color=Sub)
                         work.categories.forEach { topic ->
                             if (work.builtIn || work.fromHentai) ChipText(topic.title)
                             else Box(Modifier.clip(RoundedCornerShape(7.dp)).clickable { vm.chooseCategory(topic,work.rating.restricted) }) {
@@ -67,6 +73,12 @@ fun DetailSheet(work: Work) {
                         }
                         if (work.sample) ChipText("试听",Coral)
                     }
+                }
+                if (translatable) {
+                    JapaneseTags(work)
+                    val single=work.tracks.singleOrNull()?.name
+                    if (single!=null && single!=work.title && JapaneseText.needs(single))
+                        Text("音轨 · "+work.display(single),Modifier.padding(top=12.dp),color=Text,fontSize=14.sp)
                 }
                 if (work.fromHentai) {
                     Text("按原站顺序播放，已下载的音轨优先从本机读取。请仅下载有权使用的音轨。",
@@ -126,7 +138,7 @@ fun DetailSheet(work: Work) {
                     Text((index+1).toString().padStart(2,'0'),color=Lilac,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                     Spacer(Modifier.width(15.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(track.name,color=Text,fontSize=15.sp, maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(work.display(track.name),color=Text,fontSize=15.sp, maxLines=2,overflow=TextOverflow.Ellipsis)
                         if (task!=null) DownloadStatus(task)
                         else if (track.seconds>0L) Text(timeText(track.seconds),fontSize=12.sp,color=Muted)
                     }

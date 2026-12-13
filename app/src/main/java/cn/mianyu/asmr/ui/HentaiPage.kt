@@ -26,6 +26,7 @@ import cn.mianyu.asmr.BuildConfig
 import cn.mianyu.asmr.R
 import cn.mianyu.asmr.SiteList
 import cn.mianyu.asmr.data.*
+import cn.mianyu.asmr.translation.JapaneseText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -111,10 +112,12 @@ fun HentaiPage() {
             item(key="summary") {
                 Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=12.dp,bottom=9.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text(if (search) "搜索结果" else "站点作品",fontWeight=FontWeight.Bold,color=Text,fontSize=19.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text(if(shelf.pages>1) "已加载 "+shelf.pages+" 页 · "+cards.size+" 部" else "共 "+cards.size+" 部",
-                            color=Sub,fontSize=12.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (search) "搜索结果" else "站点作品",fontWeight=FontWeight.Bold,color=Text,fontSize=19.sp)
+                            Text(if(shelf.pages>1) "已加载 "+shelf.pages+" 页 · "+cards.size+" 部" else "共 "+cards.size+" 部",
+                                color=Sub,fontSize=12.sp)
+                        }
+                        if (cards.isNotEmpty()) TranslationSwitch()
                     }
                     Text("仅限成年人，作品不并入全年龄或 R18 音库。",Modifier.padding(top=5.dp),
                         color=Sub,fontSize=12.sp,lineHeight=18.sp)
@@ -167,13 +170,21 @@ private fun SiteCard(card:HentaiCard, busy:Boolean, open:()->Unit) {
                 Text(card.grade.label,fontSize=11.sp,lineHeight=15.sp,
                     color=if (card.grade==Rating.ADULT) Coral else Sub)
             }
-            Text(card.title,Modifier.padding(vertical=4.dp),fontWeight=FontWeight.Medium,
+            Text(localized(card.title,true),Modifier.padding(vertical=4.dp),fontWeight=FontWeight.Medium,
                 color=Text,fontSize=15.sp,lineHeight=21.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-            val sub=remember(card) {
-                val topics=ContentLabels.categories(card.title,card.labels).filterNot { it==Category.OTHER }
-                    .take(2).map { it.title }
-                (listOf("ASMR")+topics+if (card.seconds>0) listOf(timeText(card.seconds)) else emptyList()).joinToString(" · ")
+            val topics=remember(card) {
+                ContentLabels.categories(card.title,card.labels).filterNot { it==Category.OTHER }.take(2).map { it.title }
             }
+            val tags=remember(card) {
+                val japanese=JapaneseText.needs(card.title) || card.labels.any(JapaneseText::needs)
+                card.labels.filter { JapaneseText.needs(it) || (japanese && JapaneseText.contextualTerm(it)!=null) }
+                    .distinct().take(2)
+            }
+            val labels=mutableListOf("ASMR")
+            for (tag in tags) labels.add(localized(tag,true,true))
+            labels.addAll(topics)
+            val sub=(labels.distinct().take(3)+if (card.seconds>0) listOf(timeText(card.seconds)) else emptyList())
+                .joinToString(" · ")
             Text(sub,color=Muted,fontSize=12.sp,lineHeight=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(6.dp))

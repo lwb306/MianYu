@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
@@ -28,6 +29,8 @@ fun PlayerPage(state: PlayState) {
     var speed by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf(false) }
     val work=item.work
+    val translatable=remember(work) { work.hasJapanese() }
+    val separateTitle=translatable && work.tracks.size>1
     val timer by vm.play.timeLeft.collectAsStateWithLifecycle()
     val tasks by vm.downloads.items.collectAsStateWithLifecycle()
     val task=tasks.firstOrNull { it.key==item.key }
@@ -38,12 +41,14 @@ fun PlayerPage(state: PlayState) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Night)
         .background(Brush.verticalGradient(listOf(top,Color(0xFF201F35),Night)))
         .windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val side=minOf((maxHeight-410.dp).coerceAtLeast(190.dp),maxWidth-66.dp,440.dp)
-        val gaps=((maxHeight-side-380.dp)/4).coerceIn(9.dp,32.dp)
+        val available=maxHeight-(if (separateTitle) 32.dp else 0.dp)
+        val compact=translatable && maxHeight<625.dp
+        val side=minOf((available-410.dp).coerceAtLeast(if(compact) 154.dp else 190.dp),maxWidth-66.dp,440.dp)
+        val gaps=if (compact) 6.dp else ((available-side-380.dp)/4).coerceIn(9.dp,32.dp)
         val hpad=if (maxWidth<355.dp) 18.dp else 28.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment=Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp).heightIn(min=61.dp),
+            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp).heightIn(min=if(compact) 50.dp else 61.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 RoundAction(R.drawable.ic_chevron_down,"收起播放器",size=27) { vm.showPlayer=false }
                 Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -59,13 +64,18 @@ fun PlayerPage(state: PlayState) {
                 Artwork(work,Modifier.matchParentSize(),if (work.artwork==0) Alignment.CenterEnd else Alignment.Center)
                 if (state.loading) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=.20f)),
                     contentAlignment=Alignment.Center) { Spinner(44,Text) }
+                if (translatable) TranslationSwitch(Modifier.align(Alignment.TopStart).padding(12.dp).testTag("player-language"))
             }
             Spacer(Modifier.height(gaps+8.dp))
             Column(Modifier.widthIn(max=520.dp).fillMaxWidth().padding(horizontal=hpad)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.title,fontSize=23.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold,color=Text,
+                        Text(work.display(item.title),fontSize=23.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold,color=Text,
                             maxLines=2,overflow=TextOverflow.Ellipsis)
+                        if (separateTitle)
+                            Text(work.display(),Modifier.padding(top=4.dp).testTag("player-work"),
+                                fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium,color=Lilac,
+                                maxLines=2,overflow=TextOverflow.Ellipsis)
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Glyph(if (state.offline) R.drawable.ic_circle_check else R.drawable.ic_headphones,14,
@@ -73,8 +83,9 @@ fun PlayerPage(state: PlayState) {
                             Spacer(Modifier.width(6.dp))
                             Text(when {
                                 work.builtIn -> "内置声景  ·  ${work.subtitle}"
-                                work.fromHentai -> (if(state.offline) "离线播放" else "HentaiASMR")+" · "+work.rating.label+" · "+work.title
-                                state.offline -> "离线播放  ·  ${work.title}"
+                                work.fromHentai -> (if(state.offline) "离线播放" else "HentaiASMR")+" · "+work.rating.label+
+                                    if (work.tracks.size>1 && !separateTitle) " · "+work.title else ""
+                                state.offline -> if (separateTitle) "离线播放" else "离线播放  ·  "+work.display()
                                 else -> work.author
                             },color=Sub,fontSize=13.sp, maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
@@ -88,9 +99,9 @@ fun PlayerPage(state: PlayState) {
                         if (work.builtIn || state.offline) vm.play.toggle() else vm.refresh(retryWork=work)
                     }
                 }
-                Spacer(Modifier.height(13.dp))
+                Spacer(Modifier.height(if(compact) 6.dp else 13.dp))
                 SeekBar(state)
-                Spacer(Modifier.height(gaps.coerceAtLeast(16.dp)))
+                Spacer(Modifier.height(gaps.coerceAtLeast(if(compact) 9.dp else 16.dp)))
                 TransportControls(state)
                 Spacer(Modifier.height(gaps+8.dp))
                 Row(Modifier.fillMaxWidth().padding(bottom=18.dp),
@@ -141,7 +152,10 @@ fun PlayerPage(state: PlayState) {
         }
     }
     if (queue) Sheet(onDismiss={queue=false}) {
-        Section("播放列表 · ${state.queue.size}",Modifier.padding(horizontal=22.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal=22.dp),verticalAlignment=Alignment.CenterVertically) {
+            Section("播放列表 · "+state.queue.size,Modifier.weight(1f))
+            if (translatable) TranslationSwitch()
+        }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max=440.dp)) {
             itemsIndexed(state.queue,key={ _,media -> media.key }) { index,entry ->
                 val active=index==state.cursor
@@ -150,7 +164,7 @@ fun PlayerPage(state: PlayState) {
                     if (active) Glyph(R.drawable.ic_audio_lines,22,Lilac)
                     else Text((index+1).toString().padStart(2,'0'),Modifier.width(22.dp),fontSize=14.sp,color=Muted)
                     Spacer(Modifier.width(16.dp))
-                    Text(entry.title,Modifier.weight(1f),color=if (active) Lilac else Text,
+                    Text(entry.work.display(entry.title),Modifier.weight(1f),color=if (active) Lilac else Text,
                         fontSize=16.sp, maxLines=2,overflow=TextOverflow.Ellipsis)
                     if (entry.track.seconds>0) Text(timeText(entry.track.seconds),color=Sub,fontSize=13.sp)
                 }

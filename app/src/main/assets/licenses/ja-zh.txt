@@ -1,0 +1,11 @@
+Japanese to Chinese translation model
+
+Original checkpoint and vocabulary by shun89
+https://huggingface.co/shun89/opus-mt-ja-zh/tree/0728b51b9be02330f7bce262a4d47f611fd3a2a4
+Licensed under the Apache License, Version 2.0. See Apache-2.0.txt alongside this notice.
+
+Changes in MianYu 1.5.0
+The parameters are quantized to signed 8-bit rows with per-row scales.
+The shared embedding table is stored once and the vocabulary is ordered by merge rank.
+The original training files, Python code and checkpoint are not loaded by the app.
+The translation engine and ASMR terminology overrides were implemented for MianYu.

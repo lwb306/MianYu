@@ -74,7 +74,7 @@ fun SearchPage() {
             }
             items(results,key={it.id}) { work ->
                 WorkLine(work) {
-                    RoundAction(R.drawable.ic_play,"播放${work.title}",size=19,color=Lilac) { vm.start(work) }
+                    RoundAction(R.drawable.ic_play,"播放${work.display()}",size=19,color=Lilac) { vm.start(work) }
                 }
             }
         }

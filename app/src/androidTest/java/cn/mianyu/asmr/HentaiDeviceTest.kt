@@ -122,6 +122,7 @@ class HentaiDeviceTest {
             scenario.onActivity { vm=ViewModelProvider(it)[MainViewModel::class.java] }
             await("feed loaded") { !vm.loading && vm.catalog.works.isNotEmpty() }
             val rss=vm.catalog
+            val mediaBefore=app.siteMedia.get()
             val before=app.siteRequests.get()
             scenario.onActivity {
                 vm.openSite()
@@ -152,7 +153,7 @@ class HentaiDeviceTest {
             assertEquals("木块 1",w.tracks[0].name)
             assertEquals("木块 2",w.tracks[1].name)
             assertEquals(2,app.siteRequests.get()-before)
-            assertEquals(0,app.siteMedia.get())
+            assertEquals(mediaBefore,app.siteMedia.get())
             // Pause before returning to the main looper so the queued work cannot finish first.
             scenario.onActivity {
                 vm.enqueue(w,listOf(0,1))
@@ -170,7 +171,7 @@ class HentaiDeviceTest {
                 vm.start(w,0,false)
             }
             await("dedicated streaming") { app.playback.state.value.playing && app.playback.position.value>400 }
-            assertTrue(app.siteMedia.get()>0)
+            assertTrue(app.siteMedia.get()>mediaBefore)
             assertEquals(0,app.invalidReferrer.get())
             assertFalse(app.playback.state.value.offline)
             scenario.onActivity { app.playback.jump(1) }

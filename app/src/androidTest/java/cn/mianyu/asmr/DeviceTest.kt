@@ -40,7 +40,24 @@ class DeviceApp : MianYuApp() {
     @Volatile var lastSiteUrl = ""
     @Volatile var reverse = false
     val sitePage = HentaiLinks.ROOT+"rj714-soft.html"
+    @Volatile var japaneseFixture = false
     private fun siteDocument(path: String): String {
+        if (japaneseFixture) {
+            val title="【ASMR】雨の日の小さな約束"
+            val tags="""<span class="tag">耳かき</span><span class="tag">囁き</span><span class="tag">睡眠導入</span>"""
+            if (!path.endsWith(".html")) return """
+                <main><article class="loop-video category-asmr">
+                <a href="/rj714-soft.html" title="$title">ASMR</a>$tags
+                <span class="duration">01:30</span></article></main>"""
+            return """<link rel="canonical" href="$sitePage"><h2 class="entry-title">$title</h2>
+                <article id="post-714" class="category-asmr"><meta itemprop="duration" content="PT1M30S">$tags
+                <script>const playlist=[];
+                    playlist.push({file:"https://cdn.hentaiasmr.moe/mf/714/1.wav", title:"右耳の耳かき"});
+                    playlist.push({file:"https://cdn.hentaiasmr.moe/mf/714/2.wav", title:"左耳の耳かき"});
+                    playlist.push({file:"https://cdn.hentaiasmr.moe/mf/714/3.wav", title:"おまけトラック"});
+                    jwplayer("player").setup({playlist:playlist});
+                </script></article>"""
+        }
         if (!path.endsWith(".html")) return """
             <main><article class="loop-video category-asmr"><a href="/rj714-soft.html"
                 title="木块轻敲 ASMR">轻敲</a><span class="duration">01:00</span></article>

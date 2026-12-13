@@ -54,7 +54,7 @@ fun DownloadPage() {
                                 Modifier.padding(horizontal=20.dp,vertical=8.dp),fontSize=13.sp,color=Sub)
                         }
                         items(downloaded,key={it.key}) { task ->
-                            WorkLine(task.work, (if (task.work.tracks.size>1) task.track.name+" · " else "")+
+                            WorkLine(task.work, (if (task.work.tracks.size>1) task.work.display(task.track.name)+" · " else "")+
                                 task.track.extension.uppercase()+" · "+sizeText(task.bytes),
                                 { vm.start(task.work,task.index) }) {
                                 RoundAction(R.drawable.ic_ellipsis_vertical,"离线选项",color=Sub,size=19) { more=task }
@@ -72,7 +72,7 @@ fun DownloadPage() {
                             Artwork(task.work,Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(task.track.name,Modifier.clickable { vm.inspect(task.work) },fontWeight=FontWeight.SemiBold,
+                                Text(task.work.display(task.track.name),Modifier.clickable { vm.inspect(task.work) },fontWeight=FontWeight.SemiBold,
                                     fontSize=15.sp,color=Text,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(5.dp))
                                 if (task.work.fromHentai) Text("HentaiASMR · "+task.work.rating.label,color=Sub,fontSize=12.sp)
@@ -94,7 +94,7 @@ fun DownloadPage() {
                     }
                     items(soundscapes,key={it.id}) { work ->
                         WorkLine(work,work.subtitle+"  ·  "+timeText(work.duration),{vm.start(work)}) {
-                            RoundAction(R.drawable.ic_file_down,"导出${work.title}",color=Sub,size=20) { export(work,0) }
+                            RoundAction(R.drawable.ic_file_down,"导出${work.display()}",color=Sub,size=20) { export(work,0) }
                         }
                     }
                 }
@@ -103,7 +103,7 @@ fun DownloadPage() {
     }
     more?.takeIf { chosen -> visible.any { it.requestId==chosen.requestId } }?.let { item ->
         Sheet(onDismiss={more=null}) {
-            Text(item.track.name,Modifier.padding(horizontal=20.dp,vertical=10.dp),color=Text,
+            Text(item.work.display(item.track.name),Modifier.padding(horizontal=20.dp,vertical=10.dp),color=Text,
                 fontSize=19.sp,fontWeight=FontWeight.Bold, maxLines=2,overflow=TextOverflow.Ellipsis)
             SimpleRow(R.drawable.ic_play,"播放音轨",onClick={ more=null; vm.start(item.work,item.index) })
             SimpleRow(R.drawable.ic_info,"作品详情",onClick={more=null; vm.inspect(item.work)})
@@ -196,6 +196,7 @@ fun SettingsPage() {
     val vm=LocalVM.current
     val settings=LocalSettings.current
     val downloads by vm.downloads.items.collectAsStateWithLifecycle()
+    val unavailable by vm.translator.unavailable.collectAsStateWithLifecycle()
     val excluded=downloads.filterNot { it.work.eligible }
     var clean by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -216,6 +217,11 @@ fun SettingsPage() {
                 onClick={ vm.updates.check(manual=true) })
             HorizontalDivider(Modifier.padding(horizontal=20.dp,vertical=10.dp),color=Line)
             Section("收听偏好",Modifier.padding(horizontal=20.dp))
+            SimpleRow(R.drawable.ic_languages,"日语翻译",
+                if (unavailable && settings.translateJapanese) "本机暂时仅能离线翻译常用术语，其他内容保留原文"
+                else "离线翻译作品标题、标签和音轨名，关闭后显示原文") {
+                Switch(settings.translateJapanese,vm::translateJapanese)
+            }
             SimpleRow(R.drawable.ic_headphones,"隐藏 R18 试听片段","仅在 R18 分类和搜索中隐藏已标明的试听") {
                 Switch(settings.hideSamples,vm::hideSamples)
             }

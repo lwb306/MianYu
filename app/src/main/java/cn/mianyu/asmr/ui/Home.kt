@@ -258,9 +258,10 @@ private fun Hero(works: List<Work>) {
                             color=Color(0xFFE1D4FF))
                     }
                     Spacer(Modifier.height(9.dp))
-                    Text(work.title,color=Color.White,fontSize=if (work.title.length<=8) 29.sp else 21.sp,
-                        lineHeight=if (work.title.length<=8) 36.sp else 25.sp,fontWeight=FontWeight.Bold,
-                        maxLines=if (work.title.length<=8 || big) 1 else 2,overflow=TextOverflow.Ellipsis)
+                    val title=work.display()
+                    Text(title,color=Color.White,fontSize=if (title.length<=8) 29.sp else 21.sp,
+                        lineHeight=if (title.length<=8) 36.sp else 25.sp,fontWeight=FontWeight.Bold,
+                        maxLines=if (title.length<=8 || big) 1 else 2,overflow=TextOverflow.Ellipsis)
                     Spacer(Modifier.height(5.dp))
                     Text(work.subtitle,color=Color(0xFFDED9EE),fontSize=13.sp,
                         maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -319,7 +320,7 @@ private fun WorkCard(work: Work) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(work.title,Modifier.weight(1f),color=Text,fontWeight=FontWeight.SemiBold,fontSize=16.sp,
+            Text(work.display(),Modifier.weight(1f),color=Text,fontWeight=FontWeight.SemiBold,fontSize=16.sp,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
             FavoriteButton(work,size=17,diameter=28)
         }

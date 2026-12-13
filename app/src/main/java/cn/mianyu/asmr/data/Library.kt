@@ -17,6 +17,7 @@ data class Settings(
     val hideRestrictedArt: Boolean = true,
     val keepHistory: Boolean = true,
     val speed: Float = 1f,
+    val translateJapanese: Boolean = true,
 )
 
 fun Settings.feedsFor(adult: Boolean) = if (adult) adultFeeds else feeds

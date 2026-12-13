@@ -98,7 +98,7 @@ private fun RootContent(vm: MainViewModel,state: PlayState) {
             if (vm.showTimer) TimerSheet()
             vm.pendingDelete?.let { task ->
                 Confirm(if (task.phase==Phase.DONE) "删除离线音频？" else "移除下载任务？",
-                    "将移除「${task.track.name}」在应用内的文件和下载记录。已导出的文件会保留。","移除",
+                    "将移除「${task.work.display(task.track.name)}」在应用内的文件和下载记录。已导出的文件会保留。","移除",
                     onCancel={vm.pendingDelete=null}) {
                     if (state.item?.key==task.key && state.offline) vm.play.close()
                     vm.downloads.remove(task)
@@ -148,7 +148,7 @@ private fun MiniPlayer(state: PlayState) {
             Artwork(item.work, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.title,fontWeight=FontWeight.SemiBold,color=Text,maxLines=1,
+                Text(item.work.display(item.title),fontWeight=FontWeight.SemiBold,color=Text,maxLines=1,
                     overflow=TextOverflow.Ellipsis,fontSize=15.sp)
                 Text(if (state.error.isNotBlank()) "播放出错，点此重试"
                     else timeText(position/1000)+"  /  "+timeText(state.duration/1000),

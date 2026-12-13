@@ -16,3 +16,5 @@ storepass
 __pycache__/
 *.pyc
 /staging/
+**/.cxx/
+**/.externalNativeBuild/

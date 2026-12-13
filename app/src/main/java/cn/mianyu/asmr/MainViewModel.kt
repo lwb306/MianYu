@@ -7,6 +7,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.mianyu.asmr.data.*
+import cn.mianyu.asmr.translation.NativeJapanese
+import cn.mianyu.asmr.translation.TranslationCache
 import java.io.InputStream
 import kotlinx.coroutines.*
 
@@ -17,6 +19,11 @@ data class ExportFile(val name: String, val work: Work, val open: () -> InputStr
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as MianYuApp
     val library = app.library
+    internal val translator=NativeJapanese(app.assets)
+    internal val translations=TranslationCache(
+        { restricted -> library.settings.value.translateJapanese && (!restricted || app.sessionUnlocked) },
+        translator::predict
+    )
     val downloads = app.downloads
     val play = app.playback
     val site = HentaiBrowser(app,viewModelScope,::inspect) { key ->
@@ -134,6 +141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun lock() {
         unlocked=false
         app.sessionUnlocked=false
+        translations.clear()
         forSite=false
         site.close()
         downloads.pauseSite()
@@ -173,6 +181,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         navigate(Tab.HOME)
         changeFeed(if (adult) Feed.ADULT else Feed.GENERAL)
         category=value
+    }
+
+    fun translateJapanese(enabled:Boolean) {
+        val current=library.settings.value
+        if (current.translateJapanese==enabled) return
+        library.update(current.copy(translateJapanese=enabled))
+        if (!enabled) translations.clear()
+    }
+
+    override fun onCleared() {
+        translations.clear()
+        super.onCleared()
     }
 
     fun hideSamples(enabled: Boolean) {

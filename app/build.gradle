@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -11,12 +13,19 @@ if (!(server ==~ /https:\/\/[a-zA-Z0-9.-]+(?::[1-9][0-9]{0,4})?(?:\/[A-Za-z0-9._
 android {
     namespace 'cn.mianyu.asmr'
     compileSdk 35
+    ndkVersion '28.2.13676358'
+    if (providers.gradleProperty('mianyuNdk').isPresent()) {
+        ndkPath providers.gradleProperty('mianyuNdk').get()
+    }
+    externalNativeBuild {
+        ndkBuild { path file('src/main/cpp/Android.mk') }
+    }
     defaultConfig {
         applicationId 'cn.mianyu.asmr'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '1.4.1'
+        versionCode 8
+        versionName '1.5.0'
         buildConfigField 'String', 'UPDATE_BASE', '"' + server + '"'
         testInstrumentationRunner 'cn.mianyu.asmr.DeviceRunner'
         resourceConfigurations += ['zh', 'en']
@@ -45,7 +54,7 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     buildFeatures { compose true; buildConfig true }
-    androidResources { noCompress += ['ogg','mp3','m4a'] }
+    androidResources { noCompress += ['ogg','mp3','m4a','mym'] }
     packaging { resources.excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'] }
 }
 dependencies {
@@ -71,3 +80,24 @@ dependencies {
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
+
+// A source checkout missing either model asset must never produce a broken release.
+def japaneseHashes = [
+    'ja_zh.mym': '62ffe15ac269883606c41787b725463b41888ecc724d7ed89a6883910144d654',
+    'ja_zh.vocab': 'ce0dba80f0f67194233c89152458c44457a8f4cb1d4af84bbdad35768c007dd0'
+]
+def checkJapaneseModel = tasks.register('checkJapaneseModel') {
+    def assetDir = layout.projectDirectory.dir('src/main/assets')
+    inputs.files(japaneseHashes.keySet().collect { assetDir.file(it) })
+    doLast {
+        japaneseHashes.each { name, expected ->
+            def md = MessageDigest.getInstance('SHA-256')
+            assetDir.file(name).asFile.withInputStream { stream ->
+                byte[] buf = new byte[65536]
+                for (int n = stream.read(buf); n > 0; n = stream.read(buf)) md.update(buf, 0, n)
+            }
+            if (md.digest().encodeHex().toString() != expected) throw new GradleException('Unexpected translation asset: ' + name)
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn checkJapaneseModel }

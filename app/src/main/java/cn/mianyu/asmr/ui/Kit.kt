@@ -236,7 +236,7 @@ fun WorkLine(work: Work, detail: String = work.subtitle, onClick: (() -> Unit)? 
         Artwork(work,Modifier.size(66.dp,58.dp).clip(RoundedCornerShape(12.dp)))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(work.title,color=Text,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
+            Text(work.display(),color=Text,fontSize=16.sp,fontWeight=FontWeight.SemiBold,
                 maxLines=1,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.height(5.dp))
             Text(if(work.fromHentai) work.rating.label+" · "+detail else detail,

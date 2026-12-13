@@ -1,6 +1,15 @@
-# 眠屿 ASMR 1.4.1
+# 眠屿 ASMR 1.5.0
 
 原生 Android 音频播放器，适用于 Android 8.0 及以上。使用 Kotlin、Compose、Media3、OkHttp 和 WorkManager。支持收藏、续播、下载、导出、睡眠定时和分区锁定。
+
+## 日语作品翻译
+
+日语作品默认显示中文。站点列表、含日语的作品详情、播放器和播放列表都可以点「原文」核对，再点「译文」切回中文。也可从「我的 → 设置 → 收听偏好 → 日语翻译」切换。所有页面共用并记住这个选择，切换时继续播放当前音轨。
+
+- 翻译标题、日语标签和音轨名称。详情页将来源标签与应用分类分开显示，标签较多时可左右滑动。收藏、最近播放和下载页也沿用所选语言。简介、音频内容和作者信息保持原样。
+- 安装包内置约 75 MiB 的日译中模型与 ASMR 术语表。翻译在设备本地运行，不把文字提交给翻译服务，安装后无需另下模型。读取在线音库和在线播放仍需要网络。已保存的作品信息可以离线翻译。
+- 译文仅供参考。初次计算期间先显示原文，无法识别或译出的部分保留原文。纯汉字、专名、缩写和长句可能漏译或误译。编号、媒体链接、搜索、分级、分类、播放记录和导出文件名沿用原始数据。重新锁定或切换到原文时清除内存中的翻译缓存。
+- [模型来源、许可证和构建方法](tools/TRANSLATION.md)
 
 ## HentaiASMR 独立站点
 
@@ -53,7 +62,7 @@
 
 | 渠道 | 应用 ID | 安装与更新 |
 | --- | --- | --- |
-| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0 和 1.4.0 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
+| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0、1.4.0 和 1.4.1 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
 | 正式版 | cn.mianyu.asmr | 需用 1.0.0 原私钥签名后发布。未签名产物不能安装。旧版没有新版本检查模块，升级到本版需先手动安装一次。 |
 | 调试版 | cn.mianyu.asmr.debug | 用于测试，默认关闭自动版本检查。 |
 
@@ -61,7 +70,7 @@
 
 ## 构建与验证
 
-使用 JDK 17、Android SDK 35 和 Build Tools 35.0.0。设置 JAVA_HOME 与 ANDROID_HOME。Gradle Wrapper 固定为 8.11.1。Windows 在本目录使用以下命令。
+使用 JDK 17、Android SDK 35、Build Tools 35.0.0 和 NDK r28c（28.2.13676358）。设置 JAVA_HOME 与 ANDROID_HOME。NDK 可通过 SDK Manager 安装，放在其他目录时可在 Gradle 命令中加上 -PmianyuNdk=绝对路径。Gradle Wrapper 固定为 8.11.1。Windows 在本目录使用以下命令。
 
 ~~~powershell
 .\gradlew.bat testDebugUnitTest testReleaseUnitTest assembleDebug assembleDebugAndroidTest assemblePreview assembleRelease lintDebug lintRelease
@@ -72,7 +81,7 @@ Mac 或 Linux 用 ./gradlew 代替 .\gradlew.bat。首次构建需联网获取�
 
 ## 发布应用更新
 
-每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 7。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
+每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 8。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
 
 预览签名脚本使用 Windows DPAPI。将初次预览版交付的 preview.dpapi 放在工程外，保留创建它的 Windows 用户配置。备份不可在其他账户直接使用。不要把它随源码或 APK 分发。脚本的 -Create 只用于全新身份，已有渠道更新不能重新创建签名。不要将密码粘贴到命令或聊天中。
 
