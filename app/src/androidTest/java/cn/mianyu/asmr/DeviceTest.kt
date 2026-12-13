@@ -36,6 +36,8 @@ class DeviceApp : MianYuApp() {
     val siteMedia = AtomicInteger()
     val invalidReferrer = AtomicInteger()
     @Volatile var siteBlocked = false
+    @Volatile var siteFault = 0
+    @Volatile var lastSiteUrl = ""
     @Volatile var reverse = false
     val sitePage = HentaiLinks.ROOT+"rj714-soft.html"
     private fun siteDocument(path: String): String {
@@ -74,7 +76,14 @@ class DeviceApp : MianYuApp() {
             val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("Fixture")
             if (offline) throw IOException("Offline")
             if (req.url.host==HentaiLinks.ORIGIN) {
+                lastSiteUrl=req.url.toString()
                 siteRequests.incrementAndGet()
+                when (siteFault) {
+                    1 -> throw java.net.UnknownHostException("fixture")
+                    2 -> return@addInterceptor builder.code(403)
+                        .body("Denied".toResponseBody("text/html".toMediaType())).build()
+                    3 -> throw javax.net.ssl.SSLHandshakeException("fixture")
+                }
                 return@addInterceptor builder.code(200).body(siteDocument(path)
                     .toResponseBody("text/html; charset=utf-8".toMediaType())).build()
             }

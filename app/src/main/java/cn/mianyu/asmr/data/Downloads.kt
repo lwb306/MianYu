@@ -238,7 +238,7 @@ class AudioWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     }
                     var last = 0L
                     if (!task.work.online) throw SourceError("旧版任务已停用，已下载文件仍可播放")
-                    val client=app.http
+                    val client=if (task.work.fromHentai) app.siteHttp else app.http
                     val transfer = AudioTransfer(client,task.work.page.takeIf { task.work.fromHentai }) { directory -> StatFs(directory.path).availableBytes }
                     val bytes = transfer.download(task.track.url,downloads.file(task),
                         active = { isActive && !isStopped && downloads.active(task) && (!task.work.fromHentai || app.sessionUnlocked) }) { n,total ->
@@ -256,11 +256,14 @@ class AudioWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     downloads.update(current.copy(phase=Phase.QUEUED))
                     throw e
                 } catch (e: Exception) {
-                    if (e is IOException && e !is SourceError && runAttemptCount < 2) {
+                    val site=task.work.fromHentai
+                    if (e is IOException && e !is SourceError && runAttemptCount < 2 &&
+                        !(site && (e is SiteAddressFailure || e is javax.net.ssl.SSLException))) {
                         downloads.update(current.copy(phase=Phase.QUEUED,error="网络中断，等待重试"))
                         Result.retry()
                     } else {
-                        downloads.update(current.copy(phase=Phase.FAILED,error=e.friendly()))
+                        val reason=if(site) e.siteMessage() ?: e.friendly() else e.friendly()
+                        downloads.update(current.copy(phase=Phase.FAILED,error=reason))
                         Result.failure()
                     }
                 }

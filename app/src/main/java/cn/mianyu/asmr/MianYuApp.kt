@@ -1,6 +1,8 @@
 package cn.mianyu.asmr
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.Constraints
 import androidx.work.NetworkType
 import cn.mianyu.asmr.data.*
@@ -9,10 +11,27 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import okhttp3.OkHttpClient
 
+internal enum class SiteNetwork(val label:String) {
+    OFFLINE("未联网"), VPN("系统 VPN"), WIFI("Wi-Fi"), MOBILE("移动网络"), OTHER("系统网络")
+}
+
 open class MianYuApp : Application(), ImageLoaderFactory {
     open val http: OkHttpClient by lazy { siteClient() }
     val source by lazy { Source(http) }
-    val hentai by lazy { HentaiSource(http, { sessionUnlocked }) }
+    internal fun siteNetwork(): SiteNetwork = runCatching {
+        val cm=getSystemService(ConnectivityManager::class.java)
+        val active=cm.activeNetwork ?: return@runCatching SiteNetwork.OFFLINE
+        val state=cm.getNetworkCapabilities(active) ?: return@runCatching SiteNetwork.OTHER
+        when {
+            state.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> SiteNetwork.VPN
+            state.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> SiteNetwork.WIFI
+            state.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> SiteNetwork.MOBILE
+            else -> SiteNetwork.OTHER
+        }
+    }.getOrDefault(SiteNetwork.OTHER)
+
+    internal val siteHttp by lazy { http.forHentai { siteNetwork()==SiteNetwork.VPN } }
+    val hentai by lazy { HentaiSource(siteHttp, { sessionUnlocked }) }
     // Media3 performs new calls for seeking, pre-buffering and subsequent tracks.
     // Bind each one to an actual track of the current queue, not a global referrer.
     val playbackCalls = okhttp3.Call.Factory { request ->
@@ -23,7 +42,7 @@ open class MianYuApp : Application(), ImageLoaderFactory {
             if (page==null) request else request.newBuilder()
                 .tag(HentaiRequest::class.java,HentaiRequest(page) { sessionUnlocked }).build()
         } else request
-        http.newCall(tagged)
+        if (tagged.tag(HentaiRequest::class.java)!=null) siteHttp.newCall(tagged) else http.newCall(tagged)
     }
     private val config by lazy {
         val text = assets.open("sources.json").bufferedReader().use { it.readText() }

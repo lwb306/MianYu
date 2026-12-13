@@ -1,4 +1,4 @@
-# 眠屿 ASMR 1.4.0
+# 眠屿 ASMR 1.4.1
 
 原生 Android 音频播放器，适用于 Android 8.0 及以上。使用 Kotlin、Compose、Media3、OkHttp 和 WorkManager。支持收藏、续播、下载、导出、睡眠定时和分区锁定。
 
@@ -10,6 +10,14 @@
 - **分级与筛选**。筛选 ASMR 或明确触发音，排除普通谈话和环境音。作品未注明年龄分级时标为「分级未注明」，不会自动归为 R18。此站所有作品都须在成年确认后查看，不进入全年龄、R18、首页推荐或订阅搜索。解锁后，在收藏、历史和下载中可查看主动保存或播放过的站点作品。站点标记不能代替人工审核，元数据冲突或不符合筛选规则的作品会被排除。
 - **播放与下载**。未下载的音轨可直接点「开始播放」或音轨名称在线播放。播放器只在内存中缓冲音频，点下载按钮才会保存音频文件。按原站播放器顺序读取音轨，支持单轨和全部下载、续播、拖动、切换和本地优先播放。有网络时可在详情中刷新音轨。应用按音轨身份核对已下载文件，避免曲目重排时播放其他文件。续传会核对返回范围和文件变更信息，无法安全续传时重新读取。请仅下载和导出有权保存的内容。应用锁不会隐藏已导出到其他位置的文件。
 - **网络范围**。手机直连 hentaiasmr.moe 的公开页面，网页请求串行且至少间隔约 2.1 秒。每页最多读取 4 MiB，不批量下载详情，不执行网页脚本。解析播放器中明确给出的音轨，只接受指定路径的 cdn.hentaiasmr.moe、cdn-otome.hentaiasmr.moe 和部分旧作品使用的 raw.kiko-play-niptan.one。向旧音源发送来源站首页，限制路径与作品编号匹配。播放和下载均检查媒体类型、文件头及分段响应。遇到访问验证、限流或不支持的跳转会停止并提示，无法保证所有作品始终可用。更新服务器不参与抓取、转发或保存音频。
+
+### 连接问题排查
+
+在站点页点右上角的网络图标，或点报错下方的「检查连接」，然后点「开始检查」。检查只读取当前分类的第一页，不会发送搜索词、打开作品或下载音频。若分类已恢复且原先没有列表，就直接显示新列表。列表可用时，某个作品的分级、音轨地址或音频服务器仍可能单独出错。请留意提示中的出错步骤。
+
+- 域名解析或连接失败时，请核对应用联网权限和系统 DNS 设置，或切换 Wi-Fi 与移动网络。浏览器正常但眠屿报错时，可检查系统 VPN 的分应用设置是否包含当前安装的眠屿。预览版包名为 cn.mianyu.asmr.preview。仅在浏览器内配置的代理或 DNS 不会自动用于其他应用。
+- 证书错误时请先检查设备时间。遇到站点验证或访问限制时，可主动选择「用浏览器检查」对比同一网络的情况。应用不会导入浏览器的登录信息。遇到限流请稍后再试。
+- 1.4.1 调整了站点的双栈地址尝试顺序，支持标准 NAT64 前缀下的公网地址。仅在系统 VPN 已连接、固定站点或音频域名只返回 198.18.0.0/15 虚拟地址时，才允许使用这些地址。保留 HTTPS 证书校验。普通订阅和版本更新不使用此策略。页面连接意外中断时，最多额外重试一次。
 
 ## 订阅音库与内置声景
 
@@ -45,7 +53,7 @@
 
 | 渠道 | 应用 ID | 安装与更新 |
 | --- | --- | --- |
-| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0 和 1.3.0 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
+| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0 和 1.4.0 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
 | 正式版 | cn.mianyu.asmr | 需用 1.0.0 原私钥签名后发布。未签名产物不能安装。旧版没有新版本检查模块，升级到本版需先手动安装一次。 |
 | 调试版 | cn.mianyu.asmr.debug | 用于测试，默认关闭自动版本检查。 |
 
@@ -64,7 +72,7 @@ Mac 或 Linux 用 ./gradlew 代替 .\gradlew.bat。首次构建需联网获取�
 
 ## 发布应用更新
 
-每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 6。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
+每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 7。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
 
 预览签名脚本使用 Windows DPAPI。将初次预览版交付的 preview.dpapi 放在工程外，保留创建它的 Windows 用户配置。备份不可在其他账户直接使用。不要把它随源码或 APK 分发。脚本的 -Create 只用于全新身份，已有渠道更新不能重新创建签名。不要将密码粘贴到命令或聊天中。
 
@@ -88,4 +96,4 @@ python server/upload.py next-preview.apk --root .\staging --host update-host --d
 
 原签名证书的 SHA-256 为 012b3dd09dc06aea23e49c8d6b537f1c6407d65c40e4d46675fd3772e4e81a3f。预览签名证书的 SHA-256 为 1264cb97cf8ddd90930f233f7771a8ac73911a7678ffa3c51097bcd7802250e9。签名与服务器 TLS 证书用途不同。用错误身份签名会导致现有用户无法覆盖安装。
 
-默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/AudioTransfer.kt 实现断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。
+默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/AudioTransfer.kt 实现断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。data/HentaiNetwork.kt 处理站点专用地址过滤和异常提示。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。

@@ -36,10 +36,15 @@ class HentaiBrowser(
         private set
     var issue by mutableStateOf("")
         private set
+    var listFailed by mutableStateOf(false)
+        private set
+    var canDiagnose by mutableStateOf(false)
+        private set
     var detailId by mutableStateOf("")
         private set
     val busy get()=status.isNotEmpty()
     private var running: Job?=null
+    private var probe: Job?=null
     private var retry by mutableStateOf<(() -> Unit)?>(null)
     val canRetry get()=retry!=null
     private fun notify(message:String) = Toast.makeText(app,message,Toast.LENGTH_SHORT).show()
@@ -83,7 +88,14 @@ class HentaiBrowser(
     fun cancel() {
         running?.cancel()
         running=null
-        status=""; issue=""; detailId=""
+        probe?.cancel()
+        probe=null
+        status=""; detailId=""
+        clearIssue()
+    }
+    private fun clearIssue() {
+        issue=""
+        listFailed=false; canDiagnose=false
         retry=null
     }
     fun retry()=retry?.invoke()
@@ -99,9 +111,16 @@ class HentaiBrowser(
             } catch (e:CancellationException) { throw e }
             catch (e:Exception) {
                 if (isActive && app.sessionUnlocked) {
-                    issue=e.friendly()
-                    if (visible && e !is SiteExcluded) retry=again
-                    if (!visible || id.isNotBlank()) notify(issue)
+                    val stage=when {
+                        id.isNotBlank() -> "作品详情"
+                        query.isNotBlank() -> "站内搜索"
+                        else -> "站点列表"
+                    }
+                    issue=stage+" · "+failureReason(e)
+                    listFailed=id.isBlank()
+                    canDiagnose=e !is SiteExcluded
+                    if (visible && canDiagnose) retry=again
+                    if (!visible || id.isNotEmpty()) notify(issue)
                 }
             } finally {
                 if (running===coroutineContext[Job]) {
@@ -130,8 +149,8 @@ class HentaiBrowser(
             term.isEmpty() -> change(section)
             link!=null -> detail(link)
             term.contains("://") || term.startsWith("/") || HentaiLinks.search(term)==null -> {
+                cancel()
                 issue="请输入站内作品链接、编号或不超过 80 字的关键词"
-                retry=null
             }
             else -> {
                 cancel()
@@ -157,6 +176,30 @@ class HentaiBrowser(
                 prefs.edit { putString("s_"+section.path,raw) }
             }
         }
+    }
+
+    internal fun failureReason(e:Exception):String =
+        if (e is java.io.IOException && e !is SourceError && app.siteNetwork()==SiteNetwork.OFFLINE)
+            "当前没有网络连接，请联网后重试"
+        else e.siteMessage() ?: e.friendly()
+
+    /** Only an explicit tap probes the currently selected public category.
+     * The user's search term, work ID and audio links are not part of this request. */
+    internal suspend fun checkCategory():Int = coroutineScope {
+        if (!visible || !app.sessionUnlocked || busy || probe!=null) throw SourceError("请先结束当前请求")
+        val origin=section
+        val current=coroutineContext.job
+        probe=current
+        val value=try { app.hentai.list(origin.address) }
+            finally { if (probe===current) probe=null }
+        ensureActive()
+        if (!visible || !app.sessionUnlocked || origin!=section) throw CancellationException()
+        if (query.isEmpty() && !busy && listFailed && shelf.cards.isEmpty()) {
+            clearIssue()
+            shelf=value
+            cacheShelf()
+        }
+        value.cards.size
     }
 
     fun inspectCard(card:HentaiCard) {

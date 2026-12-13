@@ -7,6 +7,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cn.mianyu.asmr.data.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +43,69 @@ class HentaiDeviceTest {
         }
         shot.recycle()
     }
+    @Test fun siteFailuresManualProbeAndRecovery() {
+        app.offline=false
+        app.siteBlocked=false
+        app.sessionUnlocked=false
+        app.getSharedPreferences("site_ha_1",Context.MODE_PRIVATE).edit().clear().apply()
+        app.library.update(Settings(checkUpdates=false))
+        val initial=app.siteRequests.get()
+        val media=app.siteMedia.get()
+        try {
+            app.siteFault=1
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    vm=ViewModelProvider(it)[MainViewModel::class.java]
+                    vm.openSite()
+                    vm.respondAge(true)
+                }
+                await("failed DNS") { !vm.site.busy && vm.site.issue.contains("域名解析失败") }
+                assertTrue(vm.site.issue.startsWith("站点列表") && vm.site.canDiagnose && vm.site.canRetry)
+                assertTrue(vm.site.listFailed && vm.site.shelf.cards.isEmpty())
+                assertEquals(initial+1,app.siteRequests.get())
+
+                app.siteFault=2
+                scenario.onActivity { vm.site.retry() }
+                await("access denied") { !vm.site.busy && vm.site.issue.contains("HTTP 403") }
+                assertEquals(initial+2,app.siteRequests.get())
+
+                app.siteFault=0
+                assertEquals(1,runBlocking(Dispatchers.Main) { vm.site.checkCategory() })
+                assertEquals(initial+3,app.siteRequests.get())
+                assertEquals(1,vm.site.shelf.cards.size)
+                assertTrue(vm.site.issue.isEmpty() && !vm.site.listFailed && !vm.site.canRetry)
+                assertEquals(SiteList.ASMR.address,app.lastSiteUrl)
+
+                app.siteFault=3
+                scenario.onActivity { vm.site.edit("fixtureSecret"); vm.site.submit() }
+                await("failed search") { !vm.site.busy && vm.site.issue.contains("安全连接") }
+                assertTrue(vm.site.issue.startsWith("站内搜索") && !vm.site.issue.contains("fixtureSecret"))
+                assertEquals(initial+4,app.siteRequests.get())
+                app.siteFault=0
+                assertEquals(1,runBlocking(Dispatchers.Main) { vm.site.checkCategory() })
+                assertEquals(SiteList.ASMR.address,app.lastSiteUrl)
+                assertTrue(vm.site.shelf.cards.isEmpty() && vm.site.canRetry)
+                assertEquals("fixtureSecret",vm.site.query)
+                assertEquals(media,app.siteMedia.get())
+                lateinit var pending:Job
+                scenario.onActivity {
+                    pending=CoroutineScope(Dispatchers.Main).launch(start=CoroutineStart.UNDISPATCHED) {
+                        vm.site.checkCategory()
+                    }
+                    vm.lock()
+                }
+                runBlocking { pending.join() }
+                assertTrue(pending.isCancelled)
+                assertTrue(runCatching { runBlocking(Dispatchers.Main) { vm.site.checkCategory() } }.exceptionOrNull() is SourceError)
+                assertEquals(initial+5,app.siteRequests.get())
+            }
+        } finally {
+            app.siteFault=0
+            app.sessionUnlocked=false
+            app.lastSiteUrl=""
+        }
+    }
+
     @Test fun agePagePlaybackReorderOfflineAndWithdrawal() {
         app.offline=false
         app.siteBlocked=false

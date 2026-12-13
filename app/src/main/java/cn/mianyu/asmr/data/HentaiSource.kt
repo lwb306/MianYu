@@ -86,11 +86,13 @@ internal data class HentaiRequest(val page: String? = null, val active: () -> Bo
         private val range=Regex("""bytes (\d+)-(\d+)/(\d+)""",RegexOption.IGNORE_CASE)
         fun checkCode(reply: Response) {
             when {
-                reply.code in listOf(401,403) || reply.header("cf-mitigated")=="challenge" ->
-                    throw SourceError("站点限制访问或需要验证，已停止请求")
-                reply.code==429 -> throw SourceError("站点暂时限制了访问频率，请稍后再试")
-                reply.code in listOf(404,410) -> throw SourceError("站点地址已失效，请刷新列表或音轨")
-                !reply.isSuccessful -> throw SourceError("站点暂不可用（HTTP "+reply.code+"）")
+                reply.header("cf-mitigated")=="challenge" ->
+                    throw SiteHttpFailure(reply.code,"站点要求浏览器验证，已停止请求")
+                reply.code in listOf(401,403) ->
+                    throw SiteHttpFailure(reply.code,"站点限制访问或需要验证（HTTP "+reply.code+"）")
+                reply.code==429 -> throw SiteHttpFailure(429,"请求过于频繁（HTTP 429），请稍后再试")
+                reply.code in listOf(404,410) -> throw SiteHttpFailure(reply.code,"站点地址已失效（HTTP "+reply.code+"），请刷新列表或音轨")
+                !reply.isSuccessful -> throw SiteHttpFailure(reply.code,"站点暂不可用（HTTP "+reply.code+"）")
             }
         }
     }
@@ -145,16 +147,28 @@ class HentaiSource(
     }
     private suspend fun get(url:String): Page = gate.withLock {
         var address=url
-        repeat(4) {
+        var redirects=0
+        var canRetry=true
+        val started=System.nanoTime()
+        while (redirects<4) {
             currentCoroutineContext().ensureActive()
+            if (!unlocked()) throw SourceError("本次站点访问已结束")
             val wait=TimeUnit.NANOSECONDS.toMillis(nextNanos-System.nanoTime())
             if (wait>intervalMs+1) throw SourceError("站点正在限流，请稍后再试")
             if (wait>=0) delay(wait+1)
             nextNanos=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(intervalMs)
-            val page=request(address)
+            val page=try { request(address) } catch (e:IOException) {
+                currentCoroutineContext().ensureActive()
+                // One paced retry for a dropped socket, never replay HTTP errors or challenges.
+                if (!canRetry || !unlocked() || !e.siteRetryable() ||
+                    System.nanoTime()-started > TimeUnit.SECONDS.toNanos(8)) throw e
+                canRetry=false
+                continue
+            }
             if (!unlocked()) throw SourceError("请先确认年龄")
             if (page.html!=null) return@withLock page
             address=page.address
+            redirects++
         }
         throw SourceError("网页跳转次数过多")
     }

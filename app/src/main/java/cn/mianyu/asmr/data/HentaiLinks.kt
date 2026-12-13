@@ -94,6 +94,7 @@ object HentaiLinks {
         }
         return SiteLinks.media(url.toString())
     }
+    internal fun networkHost(host:String) = host in pages || host in audio || host==PARTNER
     fun isCdn(url: HttpUrl) = url.host in audio || url.host==PARTNER
     fun referrer(url: HttpUrl,page: String?) = if (url.host==PARTNER) ROOT else page ?: ROOT
     fun identity(url: String) = url.substringBefore('?')

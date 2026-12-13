@@ -1,5 +1,6 @@
 package cn.mianyu.asmr.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -20,9 +22,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import cn.mianyu.asmr.BuildConfig
 import cn.mianyu.asmr.R
 import cn.mianyu.asmr.SiteList
 import cn.mianyu.asmr.data.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 @Composable
 fun HentaiPage() {
@@ -36,11 +43,17 @@ fun HentaiPage() {
     val search=site.query.isNotBlank()
     LaunchedEffect(site.query,site.section) { list.scrollToItem(0) }
     LaunchedEffect(shelf.updated) { if (shelf.pages==1) list.scrollToItem(0) }
+    var checking by remember { mutableStateOf(false) }
+    fun diagnose() { keyboard?.hide(); checking=true }
+    if (checking) SiteConnectionSheet { checking=false }
     fun submit() { keyboard?.hide(); site.submit() }
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar("HentaiASMR",back=site::back) {
             if (site.busy) RoundAction(R.drawable.ic_x,"取消读取",size=19,action=site::cancel)
-            else RoundAction(R.drawable.ic_refresh_cw,"刷新站点",size=19) { site.refresh() }
+            else {
+                RoundAction(R.drawable.ic_wifi,"检查站点连接",size=19,action=::diagnose)
+                RoundAction(R.drawable.ic_refresh_cw,"刷新站点",size=19) { site.refresh() }
+            }
             RoundAction(R.drawable.ic_lock_keyhole,"锁定成人内容",size=19,color=Lilac) { vm.lock() }
         }
         Row(Modifier.fillMaxWidth().padding(start=17.dp,end=10.dp,bottom=10.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -79,11 +92,19 @@ fun HentaiPage() {
             }
         }
         if (site.issue.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=17.dp,vertical=8.dp).clip(RoundedCornerShape(12.dp))
-                .background(Raised).padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text(site.issue,Modifier.weight(1f),fontSize=13.sp,color=Coral,lineHeight=19.sp)
-                if (site.canRetry) SmallAction("重试",color=Lilac) { site.retry() }
-                RoundAction(R.drawable.ic_x,"关闭提示",size=15,diameter=34,action=site::cancel)
+            Column(Modifier.fillMaxWidth().padding(horizontal=17.dp,vertical=8.dp).clip(RoundedCornerShape(14.dp))
+                .background(Raised).padding(start=14.dp,end=5.dp,top=5.dp,bottom=4.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text(site.issue,Modifier.weight(1f).padding(vertical=4.dp),fontSize=13.sp,color=Coral,lineHeight=19.sp)
+                    RoundAction(R.drawable.ic_x,"关闭提示",size=15,diameter=36,action=site::cancel)
+                }
+                if (site.canRetry || site.canDiagnose) Row(
+                    Modifier.fillMaxWidth().padding(end=10.dp),
+                    horizontalArrangement=Arrangement.spacedBy(16.dp,Alignment.End),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    if (site.canDiagnose) SmallAction("检查连接",icon=R.drawable.ic_wifi,color=Sub,action=::diagnose)
+                    if (site.canRetry) SmallAction("重试",icon=R.drawable.ic_refresh_cw,color=Lilac) { site.retry() }
+                }
             }
         }
         LazyColumn(state=list,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(bottom=24.dp)) {
@@ -97,11 +118,14 @@ fun HentaiPage() {
                     }
                     Text("仅限成年人，作品不并入全年龄或 R18 音库。",Modifier.padding(top=5.dp),
                         color=Sub,fontSize=12.sp,lineHeight=18.sp)
-                    if (site.issue.isNotEmpty() && cards.isNotEmpty())
+                    if (site.listFailed && cards.isNotEmpty())
                         Text("当前显示上次读取的列表",fontSize=12.sp,color=Muted)
                 }
             }
-            if (cards.isEmpty() && !site.busy && site.issue.isEmpty()) item {
+            if (cards.isEmpty() && !site.busy && site.issue.isEmpty() && shelf.updated==0L) item {
+                Pill("读取列表",Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),
+                    icon=R.drawable.ic_refresh_cw,primary=false) { site.refresh() }
+            } else if (cards.isEmpty() && !site.busy && site.issue.isEmpty()) item {
                 Placeholder(R.drawable.ic_audio_lines,"本页没有符合要求的 ASMR",
                     if (search) "可尝试其他关键词或直接粘贴原站作品链接。" else "试试其他分类或下一页。")
             }
@@ -156,4 +180,88 @@ private fun SiteCard(card:HentaiCard, busy:Boolean, open:()->Unit) {
         Glyph(R.drawable.ic_chevron_right,15,Muted)
     }
     HorizontalDivider(Modifier.padding(start=92.dp,end=18.dp),color=Line)
+}
+
+@Composable
+private fun SiteConnectionSheet(onDismiss:()->Unit) {
+    val vm=LocalVM.current
+    val site=vm.site
+    val scope=rememberCoroutineScope()
+    val browser=LocalUriHandler.current
+    val section=site.section
+    var job by remember { mutableStateOf<Job?>(null) }
+    var result by remember { mutableStateOf("") }
+    var success by remember { mutableStateOf(false) }
+    var confirmBrowser by remember { mutableStateOf(false) }
+
+    fun connection()=vm.app.siteNetwork().label
+    var network by remember { mutableStateOf(connection()) }
+    fun close() { job?.cancel(); onDismiss() }
+    fun runCheck() {
+        if (job!=null || !vm.unlocked || !site.visible) return
+        result=""
+        success=false
+        network=connection()
+        val test=scope.launch(start=CoroutineStart.LAZY) {
+            val start=SystemClock.elapsedRealtime()
+            try {
+                val count=site.checkCategory()
+                success=true
+                result="分类页连接正常 · "+(SystemClock.elapsedRealtime()-start)+" ms\n筛选后共 "+count+" 部作品"
+            } catch (e:CancellationException) { throw e }
+            catch (e:Exception) {
+                success=false
+                result=site.failureReason(e)
+            } finally {
+                network=connection()
+                job=null
+            }
+        }
+        job=test
+        test.start()
+    }
+    Sheet(onDismiss=::close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start=22.dp,end=22.dp,bottom=12.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_wifi,22,Lilac)
+                Text("站点连接检查",Modifier.weight(1f).padding(start=10.dp),
+                    fontSize=20.sp,color=Text,fontWeight=FontWeight.Bold)
+                RoundAction(R.drawable.ic_x,"关闭连接检查",size=17,action=::close)
+            }
+            Text(network+"  ·  "+BuildConfig.VERSION_NAME,Modifier.padding(top=6.dp),fontSize=13.sp,color=Sub)
+            Text("读取「"+section.label+"」第一页。不会发送搜索词、作品编号，也不会请求音频。",
+                Modifier.padding(top=14.dp),fontSize=14.sp,lineHeight=22.sp,color=Sub)
+            if (job!=null || result.isNotEmpty() || site.issue.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top=16.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Raised).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                    if (job!=null) {
+                        Spinner(16)
+                        Text("正在检查分类页…",Modifier.padding(start=10.dp),color=Lilac,fontSize=14.sp)
+                    } else Text(result.ifEmpty { site.issue },color=if(success) Mint else Coral,
+                        fontSize=14.sp,lineHeight=21.sp)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Pill(if(job!=null) "取消检查" else if(result.isEmpty()) "开始检查" else "重新检查",
+                Modifier.fillMaxWidth(),icon=if(job!=null) R.drawable.ic_x else R.drawable.ic_refresh_cw) {
+                if (job!=null) job?.cancel() else runCheck()
+            }
+            if (job==null) {
+                Spacer(Modifier.height(8.dp))
+                Pill("用浏览器检查",Modifier.fillMaxWidth(),icon=R.drawable.ic_globe,primary=false) {
+                    confirmBrowser=true
+                }
+            }
+        }
+    }
+    if (confirmBrowser) {
+        Confirm("打开系统浏览器？","将打开 hentaiasmr.moe 的分类页，浏览器可能会保留访问记录。应用不会读取浏览器的登录或验证信息。",
+            "打开","取消",{ confirmBrowser=false }) {
+            confirmBrowser=false
+            if (vm.unlocked && site.visible && vm.app.sessionUnlocked) {
+                runCatching { browser.openUri(section.address) }.onFailure { vm.message("未找到可用的浏览器") }
+            }
+        }
+    }
 }

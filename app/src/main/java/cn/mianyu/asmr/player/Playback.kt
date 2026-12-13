@@ -70,7 +70,7 @@ class Playback(private val app: MianYuApp) {
 
         override fun onPlayerError(error: PlaybackException) {
             val siteMessage=if (state.value.item?.work?.fromHentai==true) {
-                generateSequence<Throwable>(error) { it.cause }.take(8).filterIsInstance<SourceError>().firstOrNull()?.message
+                error.siteMessage()?.let { "音频 · "+it }
             } else null
             val message = siteMessage ?: when (error.errorCode) {
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
