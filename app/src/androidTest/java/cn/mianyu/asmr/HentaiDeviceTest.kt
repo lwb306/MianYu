@@ -98,6 +98,22 @@ class HentaiDeviceTest {
                 assertTrue(pending.isCancelled)
                 assertTrue(runCatching { runBlocking(Dispatchers.Main) { vm.site.checkCategory() } }.exceptionOrNull() is SourceError)
                 assertEquals(initial+5,app.siteRequests.get())
+
+                // Exercise the reverse ordering too: revocation wins before explicit job cancellation.
+                scenario.onActivity {
+                    vm.openSite()
+                    vm.respondAge(true)
+                    assertTrue(app.sessionUnlocked && !vm.site.busy)
+                }
+                app.siteFault=4
+                val stopped=runCatching { runBlocking(Dispatchers.Main) { vm.site.checkCategory() } }
+                assertTrue(stopped.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+                assertEquals(initial+6,app.siteRequests.get())
+                scenario.onActivity {
+                    vm.lock()
+                    assertFalse(vm.site.visible)
+                    assertTrue(vm.site.issue.isEmpty())
+                }
             }
         } finally {
             app.siteFault=0

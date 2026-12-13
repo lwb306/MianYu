@@ -136,7 +136,7 @@ fun FavoritesPage() {
     }
 }
 
-private fun recentTime(millis: Long): String {
+internal fun recentTime(millis: Long): String {
     val date=Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
     return when (date.toLocalDate()) {
         LocalDate.now() -> "今天 "+date.format(DateTimeFormatter.ofPattern("HH:mm"))

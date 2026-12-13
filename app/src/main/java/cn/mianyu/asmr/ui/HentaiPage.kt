@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,12 @@ fun HentaiPage() {
     val shelf=site.shelf
     val cards=shelf.cards
     val search=site.query.isNotBlank()
+    val ranking=!search && site.section.chart!=null
+    var switching by remember { mutableStateOf(false) }
+    if (switching && ranking) ChartPicker(site.section,{ switching=false }) {
+        switching=false
+        if (site.section!=it) site.change(it)
+    }
     LaunchedEffect(site.query,site.section) { list.scrollToItem(0) }
     LaunchedEffect(shelf.updated) { if (shelf.pages==1) list.scrollToItem(0) }
     var checking by remember { mutableStateOf(false) }
@@ -71,16 +78,28 @@ fun HentaiPage() {
                 Text(if (HentaiLinks.work(site.input)!=null || site.input.contains("://")) "打开" else "搜索",fontSize=15.sp)
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=17.dp,vertical=4.dp),
-            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            SiteList.entries.forEach { section ->
-                val picked=!search && site.section==section
-                Box(Modifier.semantics { selected=picked }.clip(RoundedCornerShape(13.dp))
-                    .background(if (picked) Lilac else Raised)
-                    .clickable(role=Role.Tab) { keyboard?.hide();site.change(section) }
-                    .padding(horizontal=15.dp,vertical=11.dp)) {
-                    Text(section.label,color=if(picked) Night else Sub,fontSize=14.sp,lineHeight=19.sp,
-                        fontWeight=if(picked) FontWeight.SemiBold else FontWeight.Normal)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact=maxWidth<420.dp
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal=if (compact) 12.dp else 16.dp,vertical=4.dp),
+                horizontalArrangement=Arrangement.spacedBy(if (compact) 5.dp else 7.dp)) {
+                listOf(SiteList.ASMR,site.lastRank,SiteList.CHINESE,SiteList.ENGLISH,SiteList.OTOME).forEach { section ->
+                    val picked=!search && site.section==section
+                    val ink=if (picked) Night else Sub
+                    Row(Modifier.semantics { selected=picked }.clip(RoundedCornerShape(13.dp))
+                        .background(if (picked) Lilac else Raised)
+                        .clickable(role=Role.Tab) {
+                            keyboard?.hide()
+                            if (picked && ranking) switching=true else site.change(section)
+                        }.padding(horizontal=if (compact) 8.dp else 12.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        if (section.chart!=null) {
+                            Glyph(R.drawable.ic_trophy,16,if (picked) Night else Lilac)
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(if (section.chart!=null) "排行榜" else section.label,color=ink,
+                            fontSize=if (compact) 13.sp else 14.sp,lineHeight=19.sp,
+                            fontWeight=if(picked) FontWeight.SemiBold else FontWeight.Normal)
+                    }
                 }
             }
         }
@@ -113,13 +132,24 @@ fun HentaiPage() {
                 Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,top=12.dp,bottom=9.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (search) "搜索结果" else "站点作品",fontWeight=FontWeight.Bold,color=Text,fontSize=19.sp)
-                            Text(if(shelf.pages>1) "已加载 "+shelf.pages+" 页 · "+cards.size+" 部" else "共 "+cards.size+" 部",
-                                color=Sub,fontSize=12.sp)
+                            if (ranking) {
+                                Row(Modifier.clip(RoundedCornerShape(10.dp))
+                                    .clickable(role=Role.Button,onClickLabel="切换榜单") { switching=true }
+                                    .heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Text(site.section.label,fontWeight=FontWeight.Bold,color=Text,fontSize=19.sp)
+                                    Glyph(R.drawable.ic_chevron_down,18,Lilac,modifier=Modifier.padding(horizontal=6.dp))
+                                }
+                            } else Text(if (search) "搜索结果" else "站点作品",fontWeight=FontWeight.Bold,color=Text,fontSize=19.sp)
+                            val total=if (shelf.pages>1) "已加载 "+shelf.pages+" 页 · "+cards.size+" 部" else "共 "+cards.size+" 部"
+                            if (!ranking || shelf.updated!=0L) {
+                                val stamp=if (ranking) " · "+recentTime(shelf.updated)+" 更新" else ""
+                                Text(total+stamp,color=Sub,fontSize=12.sp,lineHeight=18.sp)
+                            }
                         }
                         if (cards.isNotEmpty()) TranslationSwitch()
                     }
-                    Text("仅限成年人，作品不并入全年龄或 R18 音库。",Modifier.padding(top=5.dp),
+                    Text(if (ranking) "仅显示 ASMR，保留原站名次，序号可能不连续。"
+                        else "仅限成年人，作品不并入全年龄或 R18 音库。",Modifier.padding(top=5.dp),
                         color=Sub,fontSize=12.sp,lineHeight=18.sp)
                     if (site.listFailed && cards.isNotEmpty())
                         Text("当前显示上次读取的列表",fontSize=12.sp,color=Muted)
@@ -130,7 +160,11 @@ fun HentaiPage() {
                     icon=R.drawable.ic_refresh_cw,primary=false) { site.refresh() }
             } else if (cards.isEmpty() && !site.busy && site.issue.isEmpty()) item {
                 Placeholder(R.drawable.ic_audio_lines,"本页没有符合要求的 ASMR",
-                    if (search) "可尝试其他关键词或直接粘贴原站作品链接。" else "试试其他分类或下一页。")
+                    when {
+                        search -> "可尝试其他关键词或直接粘贴原站作品链接。"
+                        ranking -> if (shelf.next!=null) "试试其他榜单或下一页。" else "点榜单名称可切换其他榜单。"
+                        else -> "试试其他分类或下一页。"
+                    })
             }
             items(cards,key={it.id}) { card ->
                 SiteCard(card,site.detailId==card.id) {
@@ -150,6 +184,43 @@ fun HentaiPage() {
     }
 }
 
+@Composable
+private fun ChartPicker(selectedChart:SiteList,close:()->Unit,choose:(SiteList)->Unit) {
+    Sheet(onDismiss=close) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start=10.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_trophy,21,Lilac)
+                Text("切换榜单",Modifier.weight(1f).padding(start=9.dp),fontWeight=FontWeight.Bold,color=Text,fontSize=20.sp)
+                RoundAction(R.drawable.ic_x,"关闭榜单选择",size=17,action=close)
+            }
+            for (item in SiteList.rankings) {
+                val picked=item==selectedChart
+                val description=when (item.chart) {
+                    HentaiChart.WEEKLY -> "本周上榜的热门作品"
+                    HentaiChart.POPULAR -> "按站点热度排列"
+                    HentaiChart.VIEWS -> "全站作品按浏览量排列"
+                    HentaiChart.ASMR_VIEWS -> "仅看 ASMR 分类的浏览排行"
+                    HentaiChart.LONGEST -> "原站「最长」栏目"
+                    null -> continue
+                }
+                Row(Modifier.fillMaxWidth().semantics { selected=picked }.clip(RoundedCornerShape(15.dp))
+                    .background(if (picked) Lilac.copy(alpha=.12f) else Color.Transparent)
+                    .clickable(role=Role.RadioButton) { choose(item) }
+                    .padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.label,fontSize=16.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold,
+                            color=if (picked) Lilac else Text)
+                        Text(description,Modifier.padding(top=2.dp),color=Sub,fontSize=12.sp,lineHeight=18.sp)
+                    }
+                    if (picked) Glyph(R.drawable.ic_check,20,Lilac)
+                }
+            }
+            Text("浏览量取自原站榜单，统计周期以原站为准。",Modifier.padding(horizontal=14.dp,vertical=12.dp),
+                color=Muted,fontSize=12.sp,lineHeight=18.sp)
+        }
+    }
+}
+
 /** Avoid contacting image hosts or loading explicit artwork when scrolling. */
 @Composable
 private fun SiteCard(card:HentaiCard, busy:Boolean, open:()->Unit) {
@@ -158,15 +229,24 @@ private fun SiteCard(card:HentaiCard, busy:Boolean, open:()->Unit) {
         Box(Modifier.size(62.dp,72.dp).clip(RoundedCornerShape(15.dp)).background(Raised),
             contentAlignment=Alignment.Center) {
             AlbumBackdrop(card.id,Modifier.matchParentSize())
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0x660E0C1E)),contentAlignment=Alignment.Center) {
+            if (card.rank>0 && !busy) {
+                Box(Modifier.matchParentSize().background(Color(0x760E0C1E)))
+                Text("#"+card.rank,Modifier.semantics { contentDescription="原站第"+card.rank+"名" },
+                    color=if (card.rank<=3) Color(0xFFFFDE9D) else Text,fontSize=if (card.rank<100) 19.sp else 15.sp,
+                    lineHeight=23.sp,fontWeight=FontWeight.Bold,maxLines=1)
+            } else Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0x660E0C1E)),contentAlignment=Alignment.Center) {
                 if (busy) Spinner(17) else Glyph(R.drawable.ic_audio_lines,18,Text)
             }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(card.code.uppercase(),Modifier.weight(1f),color=Lilac,fontSize=12.sp,
-                    lineHeight=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
+                    Text(card.code.uppercase(),Modifier.weight(1f,fill=false),color=Lilac,fontSize=12.sp,
+                        lineHeight=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    if (card.views.isNotEmpty()) Text(card.views+" 浏览",Modifier.padding(horizontal=8.dp),color=Sub,
+                        fontSize=11.sp,lineHeight=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
                 Text(card.grade.label,fontSize=11.sp,lineHeight=15.sp,
                     color=if (card.grade==Rating.ADULT) Coral else Sub)
             }
@@ -200,6 +280,7 @@ private fun SiteConnectionSheet(onDismiss:()->Unit) {
     val scope=rememberCoroutineScope()
     val browser=LocalUriHandler.current
     val section=site.section
+    val pageName=if (section.chart!=null) "榜单" else "分类页"
     var job by remember { mutableStateOf<Job?>(null) }
     var result by remember { mutableStateOf("") }
     var success by remember { mutableStateOf(false) }
@@ -218,7 +299,7 @@ private fun SiteConnectionSheet(onDismiss:()->Unit) {
             try {
                 val count=site.checkCategory()
                 success=true
-                result="分类页连接正常 · "+(SystemClock.elapsedRealtime()-start)+" ms\n筛选后共 "+count+" 部作品"
+                result=pageName+"连接正常 · "+(SystemClock.elapsedRealtime()-start)+" ms\n筛选后共 "+count+" 部作品"
             } catch (e:CancellationException) { throw e }
             catch (e:Exception) {
                 success=false
@@ -241,14 +322,15 @@ private fun SiteConnectionSheet(onDismiss:()->Unit) {
                 RoundAction(R.drawable.ic_x,"关闭连接检查",size=17,action=::close)
             }
             Text(network+"  ·  "+BuildConfig.VERSION_NAME,Modifier.padding(top=6.dp),fontSize=13.sp,color=Sub)
-            Text("读取「"+section.label+"」第一页。不会发送搜索词、作品编号，也不会请求音频。",
+            Text(if (section==SiteList.WEEKLY) "读取本周人气榜，用榜单里的公开编号查询分类。不会发送搜索词、收藏或播放记录，也不会请求音频。"
+                else "读取「"+section.label+"」第一页。不会发送搜索词、作品编号，也不会请求音频。",
                 Modifier.padding(top=14.dp),fontSize=14.sp,lineHeight=22.sp,color=Sub)
             if (job!=null || result.isNotEmpty() || site.issue.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(top=16.dp).clip(RoundedCornerShape(14.dp))
                     .background(Raised).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                     if (job!=null) {
                         Spinner(16)
-                        Text("正在检查分类页…",Modifier.padding(start=10.dp),color=Lilac,fontSize=14.sp)
+                        Text("正在检查"+pageName+"…",Modifier.padding(start=10.dp),color=Lilac,fontSize=14.sp)
                     } else Text(result.ifEmpty { site.issue },color=if(success) Mint else Coral,
                         fontSize=14.sp,lineHeight=21.sp)
                 }
@@ -267,7 +349,7 @@ private fun SiteConnectionSheet(onDismiss:()->Unit) {
         }
     }
     if (confirmBrowser) {
-        Confirm("打开系统浏览器？","将打开 hentaiasmr.moe 的分类页，浏览器可能会保留访问记录。应用不会读取浏览器的登录或验证信息。",
+        Confirm("打开系统浏览器？","将打开 hentaiasmr.moe 的"+pageName+"，浏览器可能会保留访问记录。应用不会读取浏览器的登录或验证信息。",
             "打开","取消",{ confirmBrowser=false }) {
             confirmBrowser=false
             if (vm.unlocked && site.visible && vm.app.sessionUnlocked) {

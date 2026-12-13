@@ -5,6 +5,18 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+/** Only the site's observed rankings are valid. Weekly navigation lives inside one HTML page. */
+enum class HentaiChart(val title:String, internal val filter:String?=null, internal val asmrOnly:Boolean=false) {
+    WEEKLY("本周人气"),
+    POPULAR("站点热门","popular"),
+    VIEWS("全站浏览","most-viewed"),
+    ASMR_VIEWS("ASMR 浏览","most-viewed",true),
+    LONGEST("长音频","longest");
+
+    val address = if (filter==null) (HentaiLinks.ROOT+"今週人気の").toHttpUrl().toString()
+        else (if (asmrOnly) HentaiLinks.DEFAULT else HentaiLinks.ROOT)+"?filter="+filter
+}
+
 /** Separate from RSS. Site pages may never redirect into arbitrary public media, or vice versa. */
 object HentaiLinks {
     const val ROOT = "https://hentaiasmr.moe/"
@@ -52,10 +64,38 @@ object HentaiLinks {
         if (q.length !in 1..80 || q.any { it.code < 32 }) return null
         return root.newBuilder().addQueryParameter("s",q).build().toString()
     }
+    private val weeklyPath=HentaiChart.WEEKLY.address.toHttpUrl().encodedPath
+    private val pageSuffix=Regex("""/page/[1-9]\d{0,3}$""")
+    private fun chart(url:HttpUrl):HentaiChart? {
+        if (url.host !in pages) return null
+        val path=url.encodedPath.trimEnd('/')
+        if (path==weeklyPath && url.query==null) return HentaiChart.WEEKLY
+        val section=path.replace(pageSuffix,"")
+        if (section!="" && section!="/category/asmr") return null
+        return HentaiChart.entries.firstOrNull {
+            it.filter!=null && it.asmrOnly==section.isNotEmpty() && url.encodedQuery=="filter="+it.filter
+        }
+    }
+    internal fun chart(address:String):HentaiChart? = resolve(address)?.let { chart(it) }
+
+    // Not a general API client. Build bounded public metadata URLs only from IDs on the weekly page.
+    private const val metadataPrefix=ROOT+"wp-json/wp/v2/posts?include="
+    internal fun weeklyMetadata(ids:List<Long>):String? {
+        if (ids.size !in 1..100 || ids.any { it !in 1..999999999999L } || ids.distinct().size!=ids.size)
+            return null
+        return metadataPrefix+ids.joinToString(",")+"&per_page="+ids.size+"&_fields=id,link,class_list"
+    }
+    internal fun isWeeklyMetadata(address:String):Boolean {
+        if (address.length>1600 || !address.startsWith(metadataPrefix)) return false
+        val ids=address.removePrefix(metadataPrefix).substringBefore('&').split(',').map {
+            it.toLongOrNull() ?: return false
+        }
+        return weeklyMetadata(ids)==address
+    }
     fun listing(value: String,base: String=ROOT): String? {
         val url=resolve(value,base) ?: return null
         if (url.host !in pages) return null
-        if (url.query==null && lists.matches(url.encodedPath)) return url.toString()
+        if (chart(url)!=null || url.query==null && lists.matches(url.encodedPath)) return url.toString()
         if (url.querySize!=1 || url.queryParameterName(0)!="s" || !searchPath.matches(url.encodedPath)) return null
         val term=url.queryParameter("s") ?: return null
         return url.toString().takeIf { search(term)!=null }
@@ -66,7 +106,8 @@ object HentaiLinks {
         fun HttpUrl.section()=encodedPath.substringBefore("/page/").trimEnd('/')
         fun HttpUrl.page()=encodedPath.trimEnd('/').substringAfterLast("/page/","1").toIntOrNull() ?: 1
         return url.toString().takeIf {
-            url.section()==prior.section() && url.queryParameter("s")==prior.queryParameter("s") &&
+            url.section()==prior.section() && chart(url)==chart(prior) &&
+                url.queryParameter("s")==prior.queryParameter("s") &&
                 url.page()==prior.page()+1
         }
     }
@@ -109,6 +150,6 @@ object HentaiLinks {
         val previous=listing(old)?.toHttpUrlOrNull() ?: return null
         val next=listing(link)?.toHttpUrlOrNull() ?: return null
         return next.toString().takeIf { previous.encodedPath.trimEnd('/')==next.encodedPath.trimEnd('/') &&
-            previous.queryParameter("s")==next.queryParameter("s") }
+            chart(previous)==chart(next) && previous.queryParameter("s")==next.queryParameter("s") }
     }
 }

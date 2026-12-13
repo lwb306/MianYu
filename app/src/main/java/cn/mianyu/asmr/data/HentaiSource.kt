@@ -20,15 +20,20 @@ internal data class HentaiRequest(val page: String? = null, val active: () -> Bo
     fun execute(chain: Interceptor.Chain): Response {
         val original=chain.request()
         var address=original.url.toString()
+        val metadata=!stream && HentaiLinks.isWeeklyMetadata(address)
         if (original.method!="GET" || (if (stream) HentaiLinks.media(address,page)!=address || HentaiLinks.work(page!!)!=page
-            else HentaiLinks.listing(address)!=address && HentaiLinks.work(address)!=address))
+            else !metadata && HentaiLinks.listing(address)!=address && HentaiLinks.work(address)!=address))
             throw SourceError("站点地址无效")
         repeat(4) {
             if (!active()) throw SourceError("本次站点访问已结束")
             val request=Request.Builder().url(address)
-                .header("User-Agent","MianYu/1.4 (Android; ASMR player)")
+                .header("User-Agent","MianYu/1.6 (Android; ASMR player)")
                 .header("Referer",HentaiLinks.referrer(address.toHttpUrl(),page))
-                .header("Accept",if (stream) "audio/*,application/octet-stream;q=0.8" else "text/html,application/xhtml+xml")
+                .header("Accept",when {
+                    stream -> "audio/*,application/octet-stream;q=0.8"
+                    metadata -> "application/json"
+                    else -> "text/html,application/xhtml+xml"
+                })
                 .apply {
                     if (stream) {
                         header("Accept-Encoding","identity")
@@ -133,9 +138,13 @@ class HentaiSource(
                             }
                             HentaiRequest.checkCode(reply)
                             val body=reply.body ?: throw SourceError("站点响应为空")
-                            if (body.contentType()?.subtype !in setOf("html","xhtml+xml"))
+                            val metadata=HentaiLinks.isWeeklyMetadata(url)
+                            if (metadata) {
+                                if (body.contentType()?.let { it.type=="application" && it.subtype=="json" }!=true)
+                                    throw SourceError("站点未返回周榜分类信息")
+                            } else if (body.contentType()?.subtype !in setOf("html","xhtml+xml"))
                                 throw SourceError("站点未返回网页")
-                            val max=4L*1024*1024
+                            val max=if (metadata) 1024L*1024 else 4L*1024*1024
                             if (body.contentLength()>max || body.source().request(max+1)) throw SourceError("网页超过大小限制")
                             Page(url,body.string())
                         }
@@ -174,7 +183,12 @@ class HentaiSource(
     }
     suspend fun list(address:String): HentaiShelf = withContext(Dispatchers.IO) {
         val page=get(HentaiLinks.listing(address) ?: throw SourceError("不支持的站内列表"))
-        HentaiParser.list(page.address,requireNotNull(page.html))
+        val html=requireNotNull(page.html)
+        if (HentaiLinks.chart(page.address)==HentaiChart.WEEKLY) {
+            val weekly=HentaiParser.weekly(html)
+            val batches=weekly.metadataUrls.map { url -> requireNotNull(get(url).html) }
+            weekly.finish(batches)
+        } else HentaiParser.list(page.address,html)
     }
     suspend fun detail(address:String): Work = withContext(Dispatchers.IO) {
         val page=get(HentaiLinks.work(address) ?: throw SourceError("请输入有效的作品地址或编号"))

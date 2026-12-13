@@ -8,12 +8,20 @@ import cn.mianyu.asmr.data.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.encodeToString
 
-enum class SiteList(val label: String, val path: String) {
-    ASMR("最新 ASMR","asmr"), CHINESE("中文","chinese"), ENGLISH("英语","english"), OTOME("女性向","otome");
-    val address get()=HentaiLinks.ROOT+"category/"+path
+enum class SiteList(val label:String, val path:String, val chart:HentaiChart?=null) {
+    ASMR("最新 ASMR","asmr"), CHINESE("中文","chinese"), ENGLISH("英语","english"), OTOME("女性向","otome"),
+    WEEKLY(HentaiChart.WEEKLY), POPULAR(HentaiChart.POPULAR), VIEWS(HentaiChart.VIEWS),
+    ASMR_VIEWS(HentaiChart.ASMR_VIEWS), LONGEST(HentaiChart.LONGEST);
+
+    constructor(chart:HentaiChart):this(chart.title,"chart_"+chart.name,chart)
+    val address get()=chart?.address ?: (HentaiLinks.ROOT+"category/"+path)
+
+    companion object {
+        val rankings=entries.filter { it.chart!=null }
+    }
 }
 
-/** Browsing is opt-in. Only category cards and a small number of checked details are cached.
+/** Browsing is opt-in. Each category and ranking has its own bounded card cache.
  * Search queries and results are never saved. A fresh session starts locked. */
 class HentaiBrowser(
     private val app: MianYuApp, private val scope: CoroutineScope,
@@ -25,6 +33,8 @@ class HentaiBrowser(
     var visible by mutableStateOf(false)
         private set
     var section by mutableStateOf(SiteList.ASMR)
+        private set
+    var lastRank by mutableStateOf(SiteList.WEEKLY)
         private set
     var input by mutableStateOf("")
         private set
@@ -57,7 +67,8 @@ class HentaiBrowser(
     private fun cached(section: SiteList): HentaiShelf = runCatching {
         val data=prefs.getString("s_"+section.path,null) ?: return HentaiShelf()
         val value=codec.decodeFromString<HentaiShelf>(data)
-        value.copy(cards=value.cards.filter { it.accepted },next=value.next?.let { HentaiLinks.listing(it) })
+        val next=value.next?.let { HentaiLinks.listing(it) }?.takeIf { HentaiLinks.chart(it)==section.chart }
+        value.copy(cards=value.cards.filter { it.accepted && (it.rank>0)==(section.chart!=null) },next=next)
     }.getOrDefault(HentaiShelf())
 
     fun open(address: String?=null) {
@@ -66,6 +77,7 @@ class HentaiBrowser(
         input=""
         query=""
         section=SiteList.ASMR
+        lastRank=SiteList.WEEKLY
         shelf=cached(section)
         if (address!=null) detail(address) else if (shelf.updated==0L) refresh()
     }
@@ -114,6 +126,7 @@ class HentaiBrowser(
                     val stage=when {
                         id.isNotBlank() -> "作品详情"
                         query.isNotBlank() -> "站内搜索"
+                        section.chart!=null -> section.label
                         else -> "站点列表"
                     }
                     issue=stage+" · "+failureReason(e)
@@ -136,9 +149,11 @@ class HentaiBrowser(
         if (!app.sessionUnlocked) return
         cancel()
         section=target
+        if (target.chart!=null) lastRank=target
         input=""; query=""
         shelf=cached(section)
-        if (shelf.updated==0L) refresh()
+        val stale=target.chart!=null && System.currentTimeMillis()-shelf.updated !in 0L until 60*60*1000L
+        if (shelf.updated==0L || stale) refresh()
     }
     fun edit(text:String) { input=text.take(3072) }
 
@@ -165,7 +180,12 @@ class HentaiBrowser(
         if (!visible || !app.sessionUnlocked) return
         val target=if (more) shelf.next ?: return
             else if (query.isNotEmpty()) HentaiLinks.search(query) ?: return else section.address
-        run(if (more) "正在读取下一页" else "正在读取作品列表",again={ refresh(more) }) {
+        val label=when {
+            more -> "正在读取下一页"
+            query.isEmpty() && section.chart!=null -> "正在读取"+section.label
+            else -> "正在读取作品列表"
+        }
+        run(label,again={ refresh(more) }) {
             val value=app.hentai.list(target)
             currentCoroutineContext().ensureActive()
             if (!app.sessionUnlocked || !visible) return@run
@@ -183,17 +203,27 @@ class HentaiBrowser(
             "当前没有网络连接，请联网后重试"
         else e.siteMessage() ?: e.friendly()
 
-    /** Only an explicit tap probes the currently selected public category.
-     * The user's search term, work ID and audio links are not part of this request. */
+    /** Check the selected public list on tap. Weekly includes its public post metadata.
+     * The user's search, favorites, and audio links are never part of the probe. */
     internal suspend fun checkCategory():Int = coroutineScope {
         if (!visible || !app.sessionUnlocked || busy || probe!=null) throw SourceError("请先结束当前请求")
         val origin=section
         val current=coroutineContext.job
         probe=current
-        val value=try { app.hentai.list(origin.address) }
-            finally { if (probe===current) probe=null }
-        ensureActive()
-        if (!visible || !app.sessionUnlocked || origin!=section) throw CancellationException()
+        fun ensureCurrent() {
+            ensureActive()
+            if (probe!==current || !visible || !app.sessionUnlocked || origin!=section) throw CancellationException()
+        }
+        val value=try {
+            app.hentai.list(origin.address).also { ensureCurrent() }
+        } catch (e:Exception) {
+            // Locking revokes network access before cancel() runs. A late I/O error from a
+            // withdrawn probe must be treated as cancellation, not delivered to its old screen.
+            ensureCurrent()
+            throw e
+        } finally {
+            if (probe===current) probe=null
+        }
         if (query.isEmpty() && !busy && listFailed && shelf.cards.isEmpty()) {
             clearIssue()
             shelf=value
@@ -243,7 +273,8 @@ class HentaiBrowser(
             // A detail can have stronger evidence than the compact list card.
             if (visible && shelf.cards.any { it.id==key }) {
                 shelf=shelf.copy(cards=shelf.cards.map { card ->
-                    if (card.id==key) HentaiCard(value.page,value.title,value.itemLabels,value.duration.takeIf { it>0 } ?: card.seconds)
+                    if (card.id==key) card.copy(page=value.page,title=value.title,labels=value.itemLabels,
+                        seconds=value.duration.takeIf { it>0 } ?: card.seconds)
                     else card
                 })
                 cacheShelf()

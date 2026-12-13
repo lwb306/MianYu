@@ -41,6 +41,7 @@ class DeviceApp : MianYuApp() {
     @Volatile var reverse = false
     val sitePage = HentaiLinks.ROOT+"rj714-soft.html"
     @Volatile var japaneseFixture = false
+    @Volatile var rankingFixture = false
     private fun siteDocument(path: String): String {
         if (japaneseFixture) {
             val title="【ASMR】雨の日の小さな約束"
@@ -100,6 +101,15 @@ class DeviceApp : MianYuApp() {
                     2 -> return@addInterceptor builder.code(403)
                         .body("Denied".toResponseBody("text/html".toMediaType())).build()
                     3 -> throw javax.net.ssl.SSLHandshakeException("fixture")
+                    4 -> {
+                        // Simulate the network session being revoked just before probe cancellation.
+                        sessionUnlocked=false
+                        throw IOException("Session ended")
+                    }
+                }
+                if (rankingFixture) {
+                    val fixture=RankingFixture.reply(req.url)
+                    if (fixture!=null) return@addInterceptor builder.code(200).body(fixture).build()
                 }
                 return@addInterceptor builder.code(200).body(siteDocument(path)
                     .toResponseBody("text/html; charset=utf-8".toMediaType())).build()

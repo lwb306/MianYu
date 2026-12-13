@@ -10,7 +10,8 @@ import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 @Serializable
-data class HentaiCard(val page: String, val title: String, val labels: List<String>, val seconds: Long = 0) {
+data class HentaiCard(val page: String, val title: String, val labels: List<String>, val seconds: Long = 0,
+    val rank:Int = 0, val views:String = "") {
     @kotlinx.serialization.Transient val code: String=HentaiLinks.id(page).orEmpty()
     @kotlinx.serialization.Transient val id: String="ha_"+code
     @kotlinx.serialization.Transient val grade: Rating=ContentLabels.siteRating(title,labels)
@@ -19,11 +20,13 @@ data class HentaiCard(val page: String, val title: String, val labels: List<Stri
 
 @Serializable
 data class HentaiShelf(val cards: List<HentaiCard> = emptyList(), val next: String? = null,
-    val updated: Long = 0L, val pages: Int = 0) {
+    val updated: Long = 0L, val pages: Int = 0, val sourceRows:Int = 0) {
     fun append(page: HentaiShelf): HentaiShelf {
-        val combined=(cards+page.cards).distinctBy { it.id }.take(360)
+        // Positions include skipped, unsupported and duplicate entries, just like the source.
+        val incoming=page.cards.map { if (it.rank>0) it.copy(rank=sourceRows+it.rank) else it }
+        val combined=(cards+incoming).distinctBy { it.id }.take(360)
         return copy(cards=combined,next=page.next.takeIf { combined.size<360 && pages<29 },
-            updated=page.updated,pages=pages+1)
+            updated=if (sourceRows>0) updated else page.updated,pages=pages+1,sourceRows=sourceRows+page.sourceRows)
     }
 }
 
@@ -55,22 +58,23 @@ object HentaiParser {
         }
         return secs.coerceIn(0,604800)
     }
-    private fun doc(page: String,html: String): Document {
+    private fun doc(page: String,html: String,weekly:Boolean=false): Document {
         if (html.length !in 1..4*1024*1024) throw SourceError("站点页面为空或过大")
         if (html.contains("cf-chl-",true) || html.contains("cf_chl_opt") ||
             html.contains("Just a moment...",true) || html.contains("Attention Required! | Cloudflare",true))
             throw SourceError("站点要求浏览器验证，已停止读取")
         val doc=Jsoup.parse(html,page)
-        doc.select("base,iframe,form,template,noscript,aside,nav.menu,footer,script[src],.related-posts,.advertisement,.comments-area").remove()
+        doc.select("base,iframe,form,noscript,aside,nav.menu,footer,script[src],.related-posts,.advertisement,.comments-area").remove()
+        if (weekly) doc.select("template:not(.pop-tpl)").remove() else doc.select("template").remove()
         return doc
     }
-    private fun labels(node: Element, doc: Document?=null): List<String> {
+    private fun labels(node: Element, doc: Document?=null, extra:List<String> = emptyList()): List<String> {
         val result=linkedSetOf<String>()
         fun add(raw: String) {
             val v=plain(raw)
             if (v.length in 1..120) result.add(v)
         }
-        for (v in node.classNames()) {
+        for (v in node.classNames()+extra) {
             if (v.startsWith("tag-") || v.startsWith("category-")) {
                 val tag=v.substringAfter('-')
                 add(tag.toHttpUrlPart().replace('-',' '))
@@ -96,29 +100,104 @@ object HentaiParser {
         java.net.URLDecoder.decode(replace("+","%2B"),"UTF-8")
     }.getOrDefault(this) else this
 
+    private val viewCount=Regex("""(?i)(?:[0-9]{1,12}|[0-9]{1,3}(?:,[0-9]{3}){1,3})(?:\.[0-9]{1,2})?[KMB万萬億]?""")
+    private fun card(row:Element,rank:Int=0,extra:List<String> = emptyList()):HentaiCard? {
+        val link=row.select("a[href]").firstOrNull { HentaiLinks.work(it.attr("href"))!=null } ?: return null
+        val url=HentaiLinks.work(link.attr("href")) ?: return null
+        val raw=link.attr("title").ifBlank {
+            row.selectFirst(".entry-title, .entry-header span:not(.rjcodes), h2,h3")?.text().orEmpty()
+                .ifBlank { row.selectFirst("img")?.attr("alt").orEmpty().ifBlank { link.text() } }
+        }
+        val name=title(raw)
+        if (name.length !in 1..360) return null
+        val seconds=time(row.selectFirst(".duration,[itemprop=duration]")?.let { it.attr("content").ifBlank { it.text() } }.orEmpty())
+        val views=if (rank>0) row.selectFirst(".views")?.text()?.trim()?.takeIf(viewCount::matches).orEmpty() else ""
+        return HentaiCard(url,name,labels(row,extra=extra),seconds,rank,views)
+    }
+
     fun list(page: String,html: String): HentaiShelf {
         val address=HentaiLinks.listing(page) ?: throw SourceError("不是支持的站内列表")
+        val chart=HentaiLinks.chart(address)
+        if (chart==HentaiChart.WEEKLY) throw SourceError("周榜需要先核对作品分类")
         val document=doc(address,html)
-        val rows=document.select("article.loop-video, article.type-post, .work-card, .post-item")
+        val rows=if (chart!=null) document.select("main .videos-list article.loop-video")
+            else document.select("article.loop-video, article.type-post, .work-card, .post-item")
         if (rows.isEmpty() && document.select(".no-results,.nothing-found,.not-found").isEmpty())
             throw SourceError("暂时无法识别站点列表，已保留上次结果")
+        if (chart!=null && rows.size>120) throw SourceError("榜单条目过多，已保留上次结果")
         val found=linkedMapOf<String,HentaiCard>()
-        for (row in rows.take(120)) {
-            val link=row.select("a[href]").firstOrNull { HentaiLinks.work(it.attr("href"))!=null } ?: continue
-            val url=HentaiLinks.work(link.attr("href")) ?: continue
-            val raw=link.attr("title").ifBlank {
-                row.selectFirst(".entry-title, .entry-header span:not(.rjcodes), h2,h3")?.text().orEmpty()
-                    .ifBlank { row.selectFirst("img")?.attr("alt").orEmpty().ifBlank { link.text() } }
-            }
-            val name=title(raw)
-            if (name.length !in 1..360) continue
-            val seconds=time(row.selectFirst(".duration,[itemprop=duration]")?.let { it.attr("content").ifBlank { it.text() } }.orEmpty())
-            val card=HentaiCard(url,name,labels(row),seconds)
+        for ((index,row) in rows.take(120).withIndex()) {
+            val card=card(row,if (chart!=null) index+1 else 0) ?: continue
             if (card.accepted) found.putIfAbsent(card.id,card)
         }
         val next=document.select("a[href*=/page/],link[rel=next]").asSequence()
             .mapNotNull { HentaiLinks.next(address,it.attr("href")) }.firstOrNull()
-        return HentaiShelf(found.values.toList(),next,System.currentTimeMillis(),1)
+        return HentaiShelf(found.values.toList(),next,System.currentTimeMillis(),1,if (chart!=null) rows.size else 0)
+    }
+
+    @Serializable private data class Post(val id:Long,val link:String,
+        @kotlinx.serialization.SerialName("class_list") val classes:List<String>)
+
+    /** The weekly page embeds every page as static HTML. It does not include classifications.
+     * Join the site's public class lists by post ID AND exact work URL, never by response order. */
+    internal class WeeklyPage(private val rows:List<Pair<Long,Element>>) {
+        // The site's post collection accepts at most 100 IDs per page.
+        private val batches=rows.map { it.first }.distinct().chunked(100)
+        val metadataUrls=batches.map { ids ->
+            HentaiLinks.weeklyMetadata(ids) ?: throw SourceError("周榜作品编号无效")
+        }
+        fun finish(bodies:List<String>):HentaiShelf {
+            fun invalid():Nothing=throw SourceError("周榜分类信息不完整，请稍后重试")
+            if (bodies.size!=batches.size) invalid()
+            val byId=mutableMapOf<Long,Post>()
+            for ((index,json) in bodies.withIndex()) {
+                if (json.length !in 1..1024*1024) invalid()
+                val posts=try { codec.decodeFromString<List<Post>>(json) }
+                    catch (_:kotlinx.serialization.SerializationException) { invalid() }
+                val ids=batches[index]
+                if (posts.size !in 1..ids.size) invalid()
+                for (post in posts) {
+                    if (post.id !in ids || post.classes.size>160 || byId.put(post.id,post)!=null) invalid()
+                }
+            }
+            val found=linkedMapOf<String,HentaiCard>()
+            var checked=0
+            for ((i,pair) in rows.withIndex()) {
+                val (id,row)=pair
+                val post=byId[id] ?: continue
+                val value=card(row,i+1,post.classes) ?: continue
+                if (post.link.toHttpUrlOrNull()==null || HentaiLinks.work(post.link)!=value.page) continue
+                checked++
+                if (value.accepted) found.putIfAbsent(value.id,value)
+            }
+            if (checked==0) invalid()
+            return HentaiShelf(found.values.toList(),updated=System.currentTimeMillis(),pages=1,sourceRows=rows.size)
+        }
+    }
+
+    internal fun weekly(html:String):WeeklyPage {
+        fun invalid():Nothing=throw SourceError("无法识别完整周榜，已保留上次结果")
+        val document=doc(HentaiChart.WEEKLY.address,html,weekly=true)
+        val current=document.selectFirst(".popular-container > #pop-list") ?: invalid()
+        val count=current.attr("data-pages").toIntOrNull()?.takeIf { it in 1..100 } ?: invalid()
+        val active=current.attr("data-current").toIntOrNull()?.takeIf { it in 1..count } ?: invalid()
+        val groups=mutableMapOf(active to current)
+        for (element in document.select(".popular-container > template.pop-tpl[data-page]")) {
+            if (element.parent()!=current.parent()) continue
+            val number=element.attr("data-page").toIntOrNull()?.takeIf { it in 1..count } ?: invalid()
+            if (groups.put(number,element)!=null) invalid()
+        }
+        val rows=mutableListOf<Pair<Long,Element>>()
+        for (n in 1..count) {
+            val group=groups[n] ?: invalid()
+            val entries=group.children().toList().filter { it.tagName()=="article" && it.hasClass("loop-video") }
+            if (entries.isEmpty() || rows.size+entries.size>360) invalid()
+            for (item in entries) {
+                val id=item.attr("data-post-id").toLongOrNull() ?: invalid()
+                rows.add(id to item)
+            }
+        }
+        return WeeklyPage(rows)
     }
 
     /** Consume a bounded JS string literal. No eval, interpolation, calls, or string concatenation. */
