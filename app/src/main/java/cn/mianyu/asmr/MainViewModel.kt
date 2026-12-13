@@ -19,7 +19,7 @@ data class ExportFile(val name: String, val work: Work, val open: () -> InputStr
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as MianYuApp
     val library = app.library
-    internal val translator=NativeJapanese(app.assets)
+    internal val translator=NativeJapanese(app)
     internal val translations=TranslationCache(
         { restricted -> library.settings.value.translateJapanese && (!restricted || app.sessionUnlocked) },
         translator::predict

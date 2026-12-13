@@ -1,6 +1,8 @@
 package cn.mianyu.asmr.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -65,20 +67,53 @@ fun SourceEditor() {
 @Composable
 fun UpdateSheet() {
     val updates=LocalVM.current.updates
-    val release=updates.release ?: return
+    val plan=updates.plan ?: return
+    val release=plan.update
     val busy=updates.progress>=0
+    val ready=plan.transferBytes==0L
+    val kind=when {
+        ready -> "已就绪"
+        plan.incremental -> "增量更新"
+        plan.resume>0 -> "断点续传"
+        else -> "完整更新"
+    }
+    val action=when {
+        busy -> if (ready) "校验中…" else "${updates.progress}%"
+        ready -> "继续安装"
+        plan.resume>0 -> "继续下载"
+        else -> "下载更新"
+    }
     Sheet(onDismiss={ if (!busy) updates.prompt=false }) {
         Column(Modifier.fillMaxWidth().padding(horizontal=22.dp).verticalScroll(rememberScrollState())) {
             Text("眠屿 ${release.versionName}",color=Text,fontSize=21.sp,fontWeight=FontWeight.Bold)
-            Text("当前 ${BuildConfig.VERSION_NAME} · ${sizeText(release.size)}",Modifier.padding(top=7.dp),color=Sub)
+            Text("当前 ${BuildConfig.VERSION_NAME}",Modifier.padding(top=5.dp),color=Sub,fontSize=14.sp)
+            Column(Modifier.padding(top=16.dp).fillMaxWidth()
+                .background(Raised,RoundedCornerShape(16.dp)).padding(horizontal=16.dp,vertical=13.dp)) {
+                Text(kind,color=Mint,fontSize=13.sp,fontWeight=FontWeight.Medium)
+                Text(if (ready) "无需再次下载" else "本次下载 ${sizeText(plan.transferBytes)}",
+                    Modifier.padding(top=4.dp),color=Text,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                val detail=when {
+                    ready -> "已在本机保存完整安装包"
+                    plan.transferBytes<release.size ->
+                        "节省 ${sizeText(release.size-plan.transferBytes)} · 完整包 ${sizeText(release.size)}"
+                    else -> "本次需要下载完整安装包"
+                }
+                Text(detail,Modifier.padding(top=4.dp),color=Sub,fontSize=13.sp,lineHeight=19.sp)
+                if (busy && !ready) LinearProgressIndicator(progress={ updates.progress.coerceIn(0,100)/100f },
+                    modifier=Modifier.padding(top=12.dp).fillMaxWidth(),color=Mint,trackColor=Muted.copy(alpha=.25f))
+            }
             if (release.notes.isNotBlank()) Text(release.notes,Modifier.padding(top=16.dp),color=Text,lineHeight=23.sp)
-            Text("下载后将核对文件、版本和签名，再由系统提示你确认安装。",Modifier.padding(top=16.dp),color=Sub,fontSize=14.sp,lineHeight=21.sp)
-            Text(updates.status,Modifier.padding(top=10.dp),color=Lilac,fontSize=13.sp)
+            Text("校验文件、版本和签名后，由系统提示你确认安装。",Modifier.padding(top=12.dp),color=Sub,fontSize=14.sp,lineHeight=21.sp)
+            if (!updates.status.startsWith("发现 ")) Text(updates.status,Modifier.padding(top=10.dp),color=Lilac,fontSize=13.sp)
+            if (updates.offerFull && !busy) TextButton(onClick=updates::selectFull) {
+                Text("改用完整包 · ${sizeText(release.size)}",color=Lilac)
+            }
             Row(Modifier.padding(top=20.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Pill(if (busy) "取消下载" else "稍后",Modifier.weight(1f),primary=false) {
+                Pill(if (!busy) "稍后" else if (ready) "取消" else "暂停下载",Modifier.weight(1f),primary=false) {
                     if (busy) updates.cancelDownload() else updates.prompt=false
                 }
-                Pill(if (busy) "${updates.progress}%" else "下载更新",Modifier.weight(1.3f),R.drawable.ic_download,enabled=!busy) { updates.install() }
+                Pill(action,Modifier.weight(1.3f),if (ready || busy) null else R.drawable.ic_download,
+                    enabled=!busy,action=updates::install)
             }
         }
     }

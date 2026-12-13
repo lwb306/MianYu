@@ -1,6 +1,9 @@
 """Verify a signed APK and stage an atomic update. Run on the build host, never copy signing keys."""
 import argparse
 import hashlib
+from io import BytesIO
+import struct
+from zipfile import ZipFile, ZIP_STORED
 import os
 from pathlib import Path
 import re
@@ -37,6 +40,56 @@ def inspect(apk, tools):
     return app, int(code), version
 
 
+MIN_REUSE = 64 * 1024
+MAX_ENTRIES = 48
+MANIFEST_LIMIT = 16384  # Legacy clients read no more than this.
+
+
+def reusable_entries(data):
+    """Locate stored payloads in the final signed APK, excluding headers, padding and signatures."""
+    entries = []
+    with ZipFile(BytesIO(data)) as apk:
+        used = set()
+        for item in apk.infolist():
+            name = item.filename
+            if (item.compress_type != ZIP_STORED or item.file_size < MIN_REUSE or
+                    item.compress_size != item.file_size or item.flag_bits & 1 or
+                    not re.fullmatch(r"(assets|res|lib)/[a-zA-Z0-9._/-]{1,144}", name) or
+                    any(p in ("", ".", "..") for p in name.split("/"))):
+                continue
+            if name in used:
+                raise ValueError("Duplicate APK payload")
+            used.add(name)
+            pos = item.header_offset
+            if pos < 0 or data[pos:pos+4] != b"PK\x03\x04":
+                raise ValueError("Invalid ZIP header")
+            count, extra = struct.unpack_from("<HH", data, pos+26)
+            start = pos + 30 + count + extra
+            end = start + item.file_size
+            if (data[pos+30:pos+30+count] != name.encode("ascii") or end > apk.start_dir or
+                    struct.unpack_from("<H", data, pos+8)[0] != ZIP_STORED):
+                raise ValueError("Invalid APK payload offset")
+            digest = hashlib.sha256(memoryview(data)[start:end]).hexdigest()
+            entries.append(dict(entry=name, offset=start, size=item.file_size, sha256=digest))
+    selected = sorted(entries, key=lambda x: -x["size"])[:MAX_ENTRIES]
+    selected.sort(key=lambda x: x["offset"])
+    if any(a["offset"]+a["size"] > b["offset"] for a, b in zip(selected, selected[1:])):
+        raise ValueError("Overlapping APK payloads")
+    return selected
+
+
+def add_reuse_index(release, data):
+    entries = reusable_entries(data)
+    while entries:
+        candidate = dict(release, reuse=entries)
+        if len(encode(candidate)) <= MANIFEST_LIMIT:
+            return candidate
+        entries.remove(min(entries, key=lambda x: x["size"]))
+    if len(encode(release)) > MANIFEST_LIMIT:
+        raise ValueError("Manifest exceeds legacy client limit")
+    return release
+
+
 def publish(root, apk, tools, notes):
     if not 0 < apk.stat().st_size <= 268435456 or len(notes) > 1500:
         raise ValueError("Invalid size or release notes")
@@ -54,6 +107,7 @@ def publish(root, apk, tools, notes):
         name = f"{app}-{code}-{fingerprint[:12]}.apk"
         release = dict(packageName=app, versionCode=code, versionName=version, file=name,
                        size=len(data), sha256=fingerprint, notes=notes)
+        release = add_reuse_index(release, data)
         atomic(path.parent / name, data, public=True)
         atomic(path, encode(release), public=True)
         return release

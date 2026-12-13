@@ -1,4 +1,6 @@
 import java.security.MessageDigest
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
 
 plugins {
     id 'com.android.application'
@@ -10,6 +12,8 @@ def server = providers.gradleProperty('mianyuUpdateUrl').getOrElse('https://frp-
 if (!(server ==~ /https:\/\/[a-zA-Z0-9.-]+(?::[1-9][0-9]{0,4})?(?:\/[A-Za-z0-9._~-]+)*\//)) {
     throw new GradleException('mianyuUpdateUrl must be an HTTPS directory ending with a slash')
 }
+def modelSource = layout.projectDirectory.dir('src/main/model')
+def packedJapanese = layout.buildDirectory.dir('generated/mianyu-assets')
 android {
     namespace 'cn.mianyu.asmr'
     compileSdk 35
@@ -24,8 +28,8 @@ android {
         applicationId 'cn.mianyu.asmr'
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName '1.6.1'
+        versionCode 12
+        versionName '1.7.0'
         buildConfigField 'String', 'UPDATE_BASE', '"' + server + '"'
         testInstrumentationRunner 'cn.mianyu.asmr.DeviceRunner'
         resourceConfigurations += ['zh', 'en']
@@ -54,7 +58,9 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     buildFeatures { compose true; buildConfig true }
-    androidResources { noCompress += ['ogg','mp3','m4a','mym'] }
+    // Pre-compressed assets remain byte-for-byte reusable inside signed APKs.
+    sourceSets.main.assets.srcDir(packedJapanese)
+    androidResources { noCompress += ['ogg','mp3','m4a','mymz','vocabz'] }
     packaging { resources.excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/versions/9/OSGI-INF/MANIFEST.MF'] }
 }
 dependencies {
@@ -87,12 +93,11 @@ def japaneseHashes = [
     'ja_zh.vocab': 'ce0dba80f0f67194233c89152458c44457a8f4cb1d4af84bbdad35768c007dd0'
 ]
 def checkJapaneseModel = tasks.register('checkJapaneseModel') {
-    def assetDir = layout.projectDirectory.dir('src/main/assets')
-    inputs.files(japaneseHashes.keySet().collect { assetDir.file(it) })
+    inputs.files(japaneseHashes.keySet().collect { modelSource.file(it) })
     doLast {
         japaneseHashes.each { name, expected ->
             def md = MessageDigest.getInstance('SHA-256')
-            assetDir.file(name).asFile.withInputStream { stream ->
+            modelSource.file(name).asFile.withInputStream { stream ->
                 byte[] buf = new byte[65536]
                 for (int n = stream.read(buf); n > 0; n = stream.read(buf)) md.update(buf, 0, n)
             }
@@ -100,4 +105,27 @@ def checkJapaneseModel = tasks.register('checkJapaneseModel') {
         }
     }
 }
-tasks.named('preBuild').configure { dependsOn checkJapaneseModel }
+def packJapaneseModel = tasks.register('packJapaneseModel') {
+    dependsOn checkJapaneseModel
+    inputs.files(japaneseHashes.keySet().collect { modelSource.file(it) })
+    outputs.dir(packedJapanese)
+    doLast {
+        def dir = packedJapanese.get().asFile
+        dir.mkdirs()
+        japaneseHashes.keySet().each { name ->
+            // The quantized matrix is dense. Huffman-only deflate is smaller than LZ + Huffman.
+            def z = new Deflater(Deflater.BEST_COMPRESSION)
+            if (name.endsWith('.mym')) z.setStrategy(Deflater.HUFFMAN_ONLY)
+            try {
+                new File(dir, name+'z').withOutputStream { file ->
+                    new DeflaterOutputStream(file, z, 65536).withCloseable { output ->
+                        modelSource.file(name).asFile.withInputStream { input -> input.transferTo(output) }
+                    }
+                }
+            } finally {
+                z.end()
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn packJapaneseModel }

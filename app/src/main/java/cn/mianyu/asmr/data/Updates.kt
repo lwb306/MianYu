@@ -23,8 +23,6 @@ import okhttp3.CertificatePinner
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
-import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
@@ -58,6 +56,7 @@ data class Release(
     val size: Long,
     val sha256: String,
     val notes: String = "",
+    val reuse: List<ReusableEntry> = emptyList(),
 ) {
     fun newerThan(current: Int) = versionCode > current.toLong()
 
@@ -66,6 +65,7 @@ data class Release(
             !file.matches(Regex("""[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,120}\.apk""")) ||
             !sha256.matches(Regex("[a-f0-9]{64}")) || size !in 1..268435456L || notes.length>1500)
             throw SourceError("版本清单校验不通过")
+        ReusableEntry.validate(reuse,size)
     }
 }
 
@@ -75,25 +75,49 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
     var status by mutableStateOf("当前版本 ${BuildConfig.VERSION_NAME}")
         private set
     var prompt by mutableStateOf(false)
-    var release by mutableStateOf<Release?>(null)
+    internal var plan by mutableStateOf<ApkPlan?>(null)
+        private set
+    var offerFull by mutableStateOf(false)
         private set
     var progress by mutableIntStateOf(-1)
         private set
     private var job: Job? = null
     private var attemptedAt = 0L
-    @Volatile private var download: okhttp3.Call? = null
+    private val folder=File(app.cacheDir,"updates")
+    private val transfer by lazy {
+        ApkTransfer(File(app.applicationInfo.sourceDir),folder,client,base) { StatFs(it.path).availableBytes }
+    }
+
+    init {
+        scope.launch(Dispatchers.IO) { ApkTransfer.cleanup(folder,BuildConfig.VERSION_CODE.toLong()) }
+    }
+
+    private fun Exception.updateMessage()=when (this) {
+        is java.net.UnknownHostException -> "无法连接更新服务器，请检查网络"
+        is android.content.ActivityNotFoundException -> "无法打开系统安装器，安装包已保留"
+        else -> friendly()
+    }
 
     fun cancelDownload() {
-        if (progress < 0) return
+        if (progress<0) return
         job?.cancel()
-        download?.cancel()
-        status="已取消下载"
+        transfer.cancel()
+        status="已暂停，点「检查版本更新」可继续"
         prompt=false
+    }
+
+    // Switching to a larger download always requires a second, explicit confirmation.
+    fun selectFull() {
+        val current=plan ?: return
+        if (!offerFull || job?.isCompleted==false) return
+        plan=ApkPlan(current.update,emptyList())
+        offerFull=false
+        status="已选择完整包，请确认下载大小"
     }
 
     fun check(manual: Boolean=false) {
         if (BuildConfig.DEBUG && !manual) return
-        if (job?.isActive==true) return
+        if (job?.isCompleted==false) return
         val prefs = app.getSharedPreferences("update_checks",0)
         val key = base.stableId() + "_" + BuildConfig.VERSION_CODE
         if (!manual && System.currentTimeMillis()-attemptedAt in 0L..600000L) return
@@ -113,15 +137,16 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
                         codec.decodeFromString<Release>(body.string()).also { it.validate(BuildConfig.APPLICATION_ID) }
                     }
                 }
-                prefs.edit { putLong(key,System.currentTimeMillis()) }
                 if (candidate.newerThan(BuildConfig.VERSION_CODE)) {
-                    release=candidate
+                    plan=withContext(Dispatchers.IO) { transfer.plan(candidate) { ensureActive() } }
+                    offerFull=false
                     status="发现 ${candidate.versionName}"
                     prompt=true
                 } else status="已是最新版本 · ${BuildConfig.VERSION_NAME}"
+                prefs.edit { putLong(key,System.currentTimeMillis()) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                status=e.friendly()
+                status=e.updateMessage()
                 if (manual) Toast.makeText(app,status,Toast.LENGTH_SHORT).show()
             }
         }
@@ -142,54 +167,30 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
     }
 
     fun install() {
-        val update=release ?: return
-        if (job?.isActive==true) return
+        val requested=plan ?: return
+        if (job?.isCompleted==false) return
         progress=0
-        status="正在下载安装包…"
+        offerFull=false
+        status=when {
+            requested.transferBytes==0L -> "正在校验安装包…"
+            requested.incremental -> "正在下载差异并复用本机资源…"
+            else -> "正在下载安装包…"
+        }
         job=scope.launch {
             try {
                 val file=withContext(Dispatchers.IO) {
-                    val dir=File(app.cacheDir,"updates").apply { mkdirs() }
-                    if (StatFs(dir.path).availableBytes < update.size + 1048576) throw SourceError("安装包保存空间不足")
-                    val part=File(dir,"next.part")
-                    val output=File(dir,"next.apk")
-                    try {
-                        val req=Request.Builder().url(base+update.file).tag(NoRedirect::class.java,NoRedirect).build()
-                        val digest=MessageDigest.getInstance("SHA-256")
-                        val call=client.newCall(req)
-                        download=call
+                    val apk=transfer.assemble(requested,{ ensureActive() }) { bytes ->
                         ensureActive()
-                        call.timeout().timeout(10,TimeUnit.MINUTES)
-                        call.execute().use { response ->
-                            if (response.code!=200) throw IOException("download")
-                            val input=requireNotNull(response.body).byteStream()
-                            val buf=ByteArray(65536)
-                            var written=0L
-                            part.outputStream().use { stream ->
-                                while (true) {
-                                    ensureActive()
-                                    val count=input.read(buf)
-                                    if (count<0) break
-                                    written+=count
-                                    if (written>update.size) throw SourceError("安装包大小不匹配")
-                                    digest.update(buf,0,count)
-                                    stream.write(buf,0,count)
-                                    progress=(written*100/update.size).toInt()
-                                }
-                                stream.fd.sync()
-                            }
-                            if (written!=update.size || digest.digest().joinToString("") { "%02x".format(it) }!=update.sha256)
-                                throw SourceError("安装包校验失败")
-                        }
-                        if (!part.renameTo(output)) throw SourceError("保存安装包失败")
-                        verifyPackage(output,update)
-                        output
-                    } catch (e: Exception) {
-                        part.delete()
-                        output.delete()
-                        throw e
+                        progress=minOf(99L,bytes*100/requested.transferBytes.coerceAtLeast(1L)).toInt()
+                        if (bytes==requested.transferBytes) status="正在校验安装包…"
                     }
+                    ensureActive()
+                    try { verifyPackage(apk,requested.update) }
+                    catch (e:Exception) { apk.delete(); throw e }
+                    apk
                 }
+                ensureActive()
+                plan=ApkPlan(requested.update,emptyList(),cached=true)
                 val uri=FileProvider.getUriForFile(app,app.packageName+".updates",file)
                 val intent=Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri,"application/vnd.android.package-archive")
@@ -198,8 +199,15 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
                 prompt=false
                 status="已交给系统安装器，请按系统提示确认"
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (isActive) status=e.friendly() }
-            finally { download=null; progress=-1 }
+            catch (e: Exception) {
+                ensureActive()
+                val retry=withContext(Dispatchers.IO) {
+                    transfer.remaining(requested) { ensureActive() }
+                }
+                plan=retry
+                offerFull=retry.incremental || retry.resume>0
+                status=e.updateMessage()
+            } finally { progress=-1 }
         }
     }
 }

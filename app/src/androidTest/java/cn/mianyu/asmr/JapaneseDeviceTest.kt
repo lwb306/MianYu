@@ -12,6 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.mianyu.asmr.data.*
 import cn.mianyu.asmr.translation.NativeJapanese
+import cn.mianyu.asmr.translation.JapaneseWeights
+import java.security.MessageDigest
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -24,11 +26,22 @@ class JapaneseDeviceTest {
     @get:Rule val ui=createEmptyComposeRule()
     private val app get()=ApplicationProvider.getApplicationContext<DeviceApp>()
 
+    @Test fun legacyTranslationMappingRestoresEveryWeightAndLeavesNoScratchFile() {
+        val restored=JapaneseWeights.fileMapping(app)
+        assertTrue(restored.isDirect && restored.isReadOnly)
+        assertEquals(JapaneseWeights.SIZE,restored.remaining())
+        val md=MessageDigest.getInstance("SHA-256")
+        md.update(restored)
+        assertEquals("62ffe15ac269883606c41787b725463b41888ecc724d7ed89a6883910144d654",
+            md.digest().joinToString("") { "%02x".format(it) })
+        assertFalse(app.cacheDir.listFiles().orEmpty().any { it.name.startsWith("weights-") })
+    }
+
     @Test fun directOfflineInferenceAndCancellation() {
         val prior=app.offline
         app.offline=true
         try {
-            val model=NativeJapanese(app.assets)
+            val model=NativeJapanese(app)
             val requests=app.requests.get()
             assertNull(model.predict("耳かき") { true })
             val forest=model.predict("森の奥にある小さなお店") { false }.orEmpty()

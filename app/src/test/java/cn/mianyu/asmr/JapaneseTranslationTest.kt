@@ -184,6 +184,6 @@ class JapaneseTranslationTest {
     }
 
     companion object {
-        private val pieces by lazy { JapanesePieces(File("src/main/assets/ja_zh.vocab").readLines()) }
+        private val pieces by lazy { JapanesePieces(File("src/main/model/ja_zh.vocab").readLines()) }
     }
 }

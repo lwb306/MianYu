@@ -12,11 +12,17 @@ Compose 按需发起任务。TranslationCache 串行运行解码，最多缓存 
 
 使用 [shun89/opus-mt-ja-zh 的固定版本](https://huggingface.co/shun89/opus-mt-ja-zh/tree/0728b51b9be02330f7bce262a4d47f611fd3a2a4)。模型为 Apache License 2.0。安装包保留[出处及修改记录](../app/src/main/assets/licenses/ja-zh.txt)和[许可全文](../app/src/main/assets/licenses/Apache-2.0.txt)。
 
-应用使用自行实现的 Kotlin 分词与 C++ 推理代码。导出时共享嵌入矩阵仅保存一次，各矩阵按行量化为有符号 8 位整数，比例、偏置与归一化参数保留浮点数。模型文件按小端序保存，作为未压缩的 APK 资源只读映射。词表按原始词元 ID 排列，分词器针对该固定词表实现。该格式只适用于此次模型的维度、权重布局、特殊词元和合并顺序。
+应用使用自行实现的 Kotlin 分词与 C++ 推理代码。导出时共享嵌入矩阵仅保存一次，各矩阵按行量化为有符号 8 位整数，比例、偏置与归一化参数保留浮点数。模型文件按小端序保存。词表按原始词元 ID 排列，分词器针对该固定词表实现。该格式只适用于此次模型的维度、权重布局、特殊词元和合并顺序。
+
+## 压缩与加载
+
+从 1.7.0 开始，Gradle 的 packJapaneseModel 将权重和词表无损压缩为 ja_zh.mymz 和 ja_zh.vocabz，再以 ZIP_STORED 方式存入 APK。权重使用 zlib 的 HUFFMAN_ONLY 策略，词表使用常规 zlib 压缩。保持独立的字节序列，后续升级可按 SHA-256 整项复用。压缩没有改变权重、词表或推理流程。
+
+仅在首次需要模型推理时才解压。Android 8.1 及以上优先使用系统共享内存。Android 8.0 及共享内存分配失败时使用临时文件，打开后立即取消文件名，写完映射为只读缓冲区。此路径需要约 75 MiB 临时磁盘空间。两种路径都在交给本地解码器前检查解压长度，不保存第二份常驻模型。设备测试覆盖断网推理和临时映射的完整哈希。
 
 ## 构建与复现
 
-常规 Android 构建直接使用仓库内的 ja_zh.mym 与 ja_zh.vocab，无需 Python。NDK r28c 编译 arm64-v8a、armeabi-v7a、x86 和 x86_64 的静态 C++ 运行库版本。Gradle 的 checkJapaneseModel 在构建前校验资源的 SHA-256。请保留 .gitattributes 中的二进制规则，避免检出时转换词表换行符。
+常规 Android 构建直接使用仓库 app/src/main/model 下的 ja_zh.mym 与 ja_zh.vocab，无需 Python。NDK r28c 编译 arm64-v8a、armeabi-v7a、x86 和 x86_64 的静态 C++ 运行库版本。Gradle 的 checkJapaneseModel 在构建前校验资源的 SHA-256。请保留 .gitattributes 中的二进制规则，避免检出时转换词表换行符。
 
 仅重新生成资源时才需要下列步骤。
 
@@ -28,7 +34,7 @@ Compose 按需发起任务。TranslationCache 串行运行解码，最多缓存 
 python tools/pack_ja_zh.py /path/to/checkpoint /path/to/generated
 ~~~
 
-4. 对照下表校验生成的文件。在完全一致时可复制到 app/src/main/assets。若更改模型，还需同步检查分词、运行时维度、资产哈希及许可。
+4. 对照下表校验生成的文件。在完全一致时可复制到 app/src/main/model。若更改模型，还需同步检查分词、运行时维度、资产哈希及许可。
 
 | 文件 | 字节数 | SHA-256 |
 | --- | ---: | --- |

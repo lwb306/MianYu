@@ -22,7 +22,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fetch(url, limit):
+def fetch(url, limit, *, byte_range=None):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
@@ -32,11 +32,21 @@ def fetch(url, limit):
         context = ssl.create_default_context(cafile=str(cert))
         handlers.append(urllib.request.HTTPSHandler(context=context))
     opener = urllib.request.build_opener(*handlers)
-    with opener.open(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=120) as response:
-        if response.status != 200:
-            raise ValueError("Expected 200")
+    headers = {"Cache-Control": "no-cache", "Accept-Encoding": "identity"}
+    if byte_range is not None:
+        start, end, total = byte_range
+        headers["Range"] = f"bytes={start}-{end}"
+    with opener.open(urllib.request.Request(url, headers=headers), timeout=120) as response:
+        if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise ValueError("Unexpected update content encoding")
+        if byte_range is None:
+            if response.status != 200:
+                raise ValueError("Expected 200")
+        elif (response.status != 206 or
+              response.headers.get("Content-Range") != f"bytes {start}-{end}/{total}"):
+            raise ValueError("Range requests not supported, previous manifest untouched")
         body = response.read(limit + 1)
-        if len(body) > limit:
+        if len(body) > limit or (byte_range is not None and len(body) != end-start+1):
             raise ValueError("Unexpected response length")
         return body
 
@@ -114,6 +124,15 @@ def deploy(host, directory, base, public, info):
     if sha(fetch(base + path.name, info["size"])) != info["sha256"]:
         raise ValueError("Public APK mismatch. The previous manifest is untouched.")
     print("APK verified over HTTPS", base + path.name, flush=True)
+    if info.get("reuse"):
+        # Exercise a non-zero offset as well as the final byte before switching channels.
+        total = info["size"]
+        with path.open("rb") as local:
+            for start in (total // 2, total - 64):
+                local.seek(start)
+                if fetch(base + path.name, 64, byte_range=(start, start+63, total)) != local.read(64):
+                    raise ValueError("Public range mismatch. The previous manifest is untouched.")
+        print("Partial APK responses verified over HTTPS", flush=True)
     send(host, directory, manifest, sha(manifest.read_bytes()), sha(old) if old else None)
     if fetch(base + manifest.name, 16384) != manifest.read_bytes():
         raise ValueError("Public manifest mismatch")

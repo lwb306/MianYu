@@ -31,6 +31,7 @@ class DeviceApp : MianYuApp() {
     // Responses come from local assets, so a validated external network is unnecessary.
     override fun transferConstraints() = androidx.work.Constraints.NONE
     @Volatile var withdrawn = false
+    @Volatile var updateReply: ((Request)->Response)? = null
     val hits = AtomicInteger()
     val siteRequests = AtomicInteger()
     val siteMedia = AtomicInteger()
@@ -93,6 +94,8 @@ class DeviceApp : MianYuApp() {
             val path = req.url.encodedPath
             val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("Fixture")
             if (offline) throw IOException("Offline")
+            if (req.tag(NoRedirect::class.java)!=null)
+                return@addInterceptor updateReply?.invoke(req) ?: throw IOException("Missing update fixture")
             if (req.url.host==HentaiLinks.ORIGIN) {
                 lastSiteUrl=req.url.toString()
                 siteRequests.incrementAndGet()

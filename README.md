@@ -1,6 +1,15 @@
-# 眠屿 ASMR 1.6.1
+# 眠屿 ASMR 1.7.0
 
 原生 Android 音频播放器，适用于 Android 8.0 及以上。使用 Kotlin、Compose、Media3、OkHttp 和 WorkManager。支持收藏、续播、下载、导出、睡眠定时和分区锁定。
+
+## 1.7.0 增量更新与安装包瘦身
+
+首次安装仍包含完整日译中模型、词表和 6 段内置声景。模型改为无损压缩，解压后与 1.6.1 的模型和词表逐字节相同。无需联网补齐资源。
+
+- **从 1.6.1 或更早的预览版升级**。旧更新器需要最后下载一次完整 APK。直接覆盖安装，保留收藏、收听记录、下载和设置。
+- **以后升级**。打开「我的 → 设置 → 检查版本更新」，先看「本次下载」的大小。确认后从已安装应用复用相同的大文件，只向服务器请求缺少的片段。即使跳过中间版本也可以匹配。未变的离线模型、词表、声景、插图和本地库均可复用。实际流量取决于新版本的改动。
+- **中断后继续**。点「暂停下载」或断网后，重新检查更新可接着下载。若已下载完成但取消了系统安装，下次检查时可直接继续安装。系统清理缓存后，应用会按现有文件重新计算下载大小。
+- **完整包与空间**。旧格式清单、没有可复用内容时会提前显示完整下载量。服务器不支持分段时会停止并提示。可重试，或手动选择「改用完整包」再确认下载。即使只传输少量差异，本机也需要临时保存一份完整 APK，并为系统安装留出空间。新版本启动时清理旧更新缓存。
 
 ## 1.6.1 单轨播放修复
 
@@ -33,7 +42,7 @@
 日语作品默认显示中文。站点列表、含日语的作品详情、播放器和播放列表都可以点「原文」核对，再点「译文」切回中文。也可从「我的 → 设置 → 收听偏好 → 日语翻译」切换。所有页面共用并记住这个选择，切换时继续播放当前音轨。
 
 - 翻译标题、日语标签和音轨名称。详情页将来源标签与应用分类分开显示，标签较多时可左右滑动。收藏、最近播放和下载页也沿用所选语言。简介、音频内容和作者信息保持原样。
-- 安装包内置约 75 MiB 的日译中模型与 ASMR 术语表。翻译在设备本地运行，不把文字提交给翻译服务，安装后无需另下模型。读取在线音库和在线播放仍需要网络。已保存的作品信息可以离线翻译。
+- 安装包内置完整日译中模型与 ASMR 术语表。模型权重压缩后约 59.5 MiB，展开后约 74.9 MiB。翻译在设备本地运行，不把文字提交给翻译服务，安装后无需另下模型。读取在线音库和在线播放仍需要网络。已保存的作品信息可以离线翻译。
 - 译文仅供参考。初次计算期间先显示原文，无法识别或译出的部分保留原文。纯汉字、专名、缩写和长句可能漏译或误译。编号、媒体链接、搜索、分级、分类、播放记录和导出文件名沿用原始数据。重新锁定或切换到原文时清除内存中的翻译缓存。
 - [模型来源、许可证和构建方法](tools/TRANSLATION.md)
 
@@ -82,13 +91,13 @@
 
 ## 版本提示
 
-应用进入前台时检查更新。成功后 6 小时内不重复自动检查，同一进程请求失败后 10 分钟内不自动重试。「我的 → 设置 → 检查版本更新」立即检查。「自动检查新版本」开关只控制版本检查。高版本出现时可选「稍后」或「下载更新」。确认下载后核验大小、SHA-256、包名、版本号、版本名称和 Android 签名。通过后由系统安装器请求确认。用户可取消下载，不会静默安装。
+应用进入前台时检查更新。成功后 6 小时内不重复自动检查，同一进程请求失败后 10 分钟内不自动重试。「我的 → 设置 → 检查版本更新」立即检查。「自动检查新版本」开关只控制版本检查。高版本出现时可选「稍后」或「下载更新」。确认下载后核验大小、SHA-256、包名、版本号、版本名称和 Android 签名。通过后由系统安装器请求确认。用户可暂停下载，不会静默安装。
 
 默认地址为 https://frp-cat.com:22297/updates-android/mianyu/ 。只发布已签名的 APK 和相应渠道的版本清单。更新客户端仅在该主机和端口使用经过 SSH 核对的公开 TLS 证书与公钥绑定，保留 HTTPS 主机名校验，禁止更新重定向。其他 RSS 与媒体请求使用系统信任库。普通浏览器可能不信任服务器的自签证书。首次安装请使用交付的本地 APK，无需给系统添加根证书。后续若更换证书或域名，应在旧端点可用时先发布迁移版本。证书在 app/src/main/res/raw/mianyu_updates.pem，更新核对用例见 UpdateTrustTest.kt。
 
 | 渠道 | 应用 ID | 安装与更新 |
 | --- | --- | --- |
-| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0、1.4.0、1.4.1、1.5.0 和 1.6.0 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
+| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0、1.4.0、1.4.1、1.5.0、1.6.0 和 1.6.1 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
 | 正式版 | cn.mianyu.asmr | 需用 1.0.0 原私钥签名后发布。未签名产物不能安装。旧版没有新版本检查模块，升级到本版需先手动安装一次。 |
 | 调试版 | cn.mianyu.asmr.debug | 用于测试，默认关闭自动版本检查。 |
 
@@ -107,7 +116,7 @@ Mac 或 Linux 用 ./gradlew 代替 .\gradlew.bat。首次构建需联网获取�
 
 ## 发布应用更新
 
-每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 10。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
+每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 12。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
 
 预览签名脚本使用 Windows DPAPI。将初次预览版交付的 preview.dpapi 放在工程外，保留创建它的 Windows 用户配置。备份不可在其他账户直接使用。不要把它随源码或 APK 分发。脚本的 -Create 只用于全新身份，已有渠道更新不能重新创建签名。不要将密码粘贴到命令或聊天中。
 
@@ -119,9 +128,19 @@ Mac 或 Linux 用 ./gradlew 代替 .\gradlew.bat。首次构建需联网获取�
 python server/upload.py next-preview.apk --root .\staging --host update-host --directory D:/www/updates-android/mianyu --base https://updates.example.org/updates-android/mianyu/ --build-tools "$env:ANDROID_HOME\build-tools\35.0.0" --notes "填写本次实际改动"
 ~~~
 
-发布主机需要 Python 3.10+、Windows OpenSSH 和已验证主机密钥的 SSH 别名 update-host。先在本地用 server/publish.py 检查 APK 签名证书、对齐、包名和版本。server/upload.py 会调用同一检查，再向已存在的独立目录上传，逐个核对远端文件哈希，外网回读 APK 成功后才原子替换清单。禁止降低版本或同一版本号替换内容。发布工具的首个参数可换成原密钥签名的正式版。每次妥善保存对应版本的 R8 mapping.txt 以供崩溃排查。
+发布主机需要 Python 3.10+、Windows OpenSSH 和已验证主机密钥的 SSH 别名 update-host。先在本地用 server/publish.py 检查 APK 签名证书、对齐、包名和版本。server/upload.py 会调用同一检查，再向已存在的独立目录上传，逐个核对远端文件哈希，外网回读并校验 APK 后再检测分段下载，全部成功才原子替换清单。禁止降低版本或同一版本号替换内容。发布工具的首个参数可换成原密钥签名的正式版。每次妥善保存对应版本的 R8 mapping.txt 以供崩溃排查。
 
-正式版签名示例在工程根目录运行，替换私钥路径并在交互提示输入口令。
+### 增量发布原理
+
+`server/publish.py` 在签名、对齐和渠道校验之后分析最终 APK。清单的可选 `reuse` 数组记录可直接复用的 ZIP 条目名、签名包内数据的字节偏移、长度和 SHA-256。只采用 `assets/`、`lib/`、`res/` 下至少 64 KiB 的 ZIP_STORED 条目，优先保留最大的 48 项，整份清单限制为 16 KiB，兼容旧客户端。保持构建工具链、模型打包参数及资源路径稳定，可以提高跨版本复用率。
+
+服务器只需要保存完整的签名 APK 和对应清单，支持 HTTPS 单区间 `Range` 请求并返回精确的 `206 Content-Range`。不要对 APK 做二次传输压缩或重定向。无需保留旧 APK 来生成逐版本补丁。发布时会从包中段和尾部抽查响应，失败则保留原有清单。
+
+应用只在发现更高版本后读取本机 APK。校验匹配条目的路径、大小和 SHA-256，在本机计算缺少的字节范围。更新缓存以目标版本和完整 SHA-256 隔离。应用按目标偏移顺序写入临时文件，拼入命中的条目和下载片段，最后重新核验完整 APK 和签名再交给 Android。更新服务器只收到清单与 APK 请求，不接收设备上的音频或使用记录。
+
+### 正式版签名
+
+在工程根目录运行，替换私钥路径并在交互提示输入口令。
 
 ~~~powershell
 .\gradlew.bat assembleRelease
@@ -131,4 +150,4 @@ python server/upload.py next-preview.apk --root .\staging --host update-host --d
 
 原签名证书的 SHA-256 为 012b3dd09dc06aea23e49c8d6b537f1c6407d65c40e4d46675fd3772e4e81a3f。预览签名证书的 SHA-256 为 1264cb97cf8ddd90930f233f7771a8ac73911a7678ffa3c51097bcd7802250e9。签名与服务器 TLS 证书用途不同。用错误身份签名会导致现有用户无法覆盖安装。
 
-默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/AudioTransfer.kt 实现断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。data/HentaiNetwork.kt 处理站点专用地址过滤和异常提示。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。
+默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/ApkTransfer.kt 负责增量重建和升级续传，data/AudioTransfer.kt 实现音频断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。data/HentaiNetwork.kt 处理站点专用地址过滤和异常提示。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。
