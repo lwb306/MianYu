@@ -36,11 +36,11 @@ open class MianYuApp : Application(), ImageLoaderFactory {
     // Bind each one to an actual track of the current queue, not a global referrer.
     val playbackCalls = okhttp3.Call.Factory { request ->
         val tagged=if (HentaiLinks.isCdn(request.url)) {
-            val page=playback.state.value.queue.firstOrNull {
+            val work=playback.state.value.queue.firstOrNull {
                 it.work.fromHentai && it.work.allowed(sessionUnlocked) && it.track.url==request.url.toString()
-            }?.work?.page
-            if (page==null) request else request.newBuilder()
-                .tag(HentaiRequest::class.java,HentaiRequest(page) { sessionUnlocked }).build()
+            }?.work
+            if (work==null) request else request.newBuilder()
+                .tag(HentaiRequest::class.java,HentaiRequest(work.page,work.sitePostId) { sessionUnlocked }).build()
         } else request
         if (tagged.tag(HentaiRequest::class.java)!=null) siteHttp.newCall(tagged) else http.newCall(tagged)
     }

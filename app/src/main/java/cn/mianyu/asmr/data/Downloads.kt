@@ -239,7 +239,10 @@ class AudioWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     var last = 0L
                     if (!task.work.online) throw SourceError("旧版任务已停用，已下载文件仍可播放")
                     val client=if (task.work.fromHentai) app.siteHttp else app.http
-                    val transfer = AudioTransfer(client,task.work.page.takeIf { task.work.fromHentai }) { directory -> StatFs(directory.path).availableBytes }
+                    val site=task.work.takeIf { it.fromHentai }
+                    val transfer = AudioTransfer(client,site?.page,site?.sitePostId) { directory ->
+                        StatFs(directory.path).availableBytes
+                    }
                     val bytes = transfer.download(task.track.url,downloads.file(task),
                         active = { isActive && !isStopped && downloads.active(task) && (!task.work.fromHentai || app.sessionUnlocked) }) { n,total ->
                         val now = SystemClock.elapsedRealtime()

@@ -35,7 +35,7 @@ object HentaiParser {
     private val space=Regex("""\s+""")
     private val prefix=Regex("""(?i)^\s*[\[【(]?(?:rj|bj|vj|d_)\d+[]】)]?\s*[-–—:：|]?\s*""")
     private val suffix=Regex("""(?i)\s+[-–—|·]\s*hentai\s*asmr(?:\.moe)?.*$""")
-    private val postId=Regex("post-(\\d+)")
+    private val postId=Regex("""post-([1-9]\d{0,11})""")
     private val push=Regex("""(?i)\bplaylist\s*\.\s*push\s*\(\s*\{""")
     private val single=Regex("""(?i)\bjwplayer\s*\([^)]{0,128}\)\s*\.\s*setup\s*\(\s*\{""")
     private val playArray=Regex("""(?i)["']?\bplaylist["']?\s*[:=]\s*\[""")
@@ -281,12 +281,17 @@ object HentaiParser {
         val tags=labels(main,document)
         val rating=ContentLabels.siteRating(name,tags)
         if (rating==Rating.UNKNOWN || !Asmr.accepts(name,tags)) throw SiteExcluded()
-        val post=postId.matchEntire(main.id())?.groupValues?.get(1)
+        // The theme can wrap the article in #primary and <main>. Ignore related entries.
+        val article=main.takeIf { it.id().startsWith("post-") }
+            ?: main.select("article[id^=post-]").singleOrNull()
+        val post=article?.let { postId.matchEntire(it.id())?.groupValues?.get(1)?.toLongOrNull() }
         val tracks=linkedMapOf<String,Track>()
+        var rejectedSource=false
+        fun playerUrl(raw:String):String? = HentaiLinks.media(raw,canonical,post).also {
+            if (it==null && raw.isNotBlank()) rejectedSource=true
+        }
         fun add(t: Track) {
-            val media=HentaiLinks.media(t.url,canonical) ?: return
-            val pieces=media.toHttpUrlOrNull()?.pathSegments.orEmpty()
-            if (post!=null && pieces.size>=3 && pieces[1].all { it.isDigit() } && pieces[1]!=post) return
+            val media=playerUrl(t.url) ?: return
             val identity=HentaiLinks.identity(media)
             if (identity in tracks) return
             if (tracks.size>=120) throw SourceError("此作品音轨过多，请在原站查看")
@@ -312,9 +317,9 @@ object HentaiParser {
             // Single-track pages use setup({ file, ... }) and repeat id=tracking-url on both
             // an HTML download manager and the actual file. Do not open the wrapper.
             val first=main.selectFirst("meta[itemprop=contentURL]")?.attr("content")
-                ?.let { HentaiLinks.media(it,canonical) }
+                ?.let(::playerUrl)
             val direct=main.select("a[id=tracking-url].button-track[href]").mapNotNull {
-                HentaiLinks.media(it.attr("href"),canonical)
+                HentaiLinks.media(it.attr("href"),canonical,post)
             }.toSet()
             for (node in main.select("script:not([src])")) {
                 val script=node.data()
@@ -324,19 +329,25 @@ object HentaiParser {
                     val end=script.indexOf('}',start)
                     if (end !in (start+1)..(start+8192)) continue
                     val candidate=trackObject(script.substring(start,end+1)) ?: continue
-                    val url=HentaiLinks.media(candidate.url,canonical) ?: continue
-                    if (first!=null && first!=url || direct.isNotEmpty() && url !in direct) continue
+                    val url=playerUrl(candidate.url) ?: continue
+                    if (first!=null && first!=url || direct.isNotEmpty() && url !in direct) {
+                        rejectedSource=true
+                        continue
+                    }
                     add(candidate)
                 }
             }
             if (tracks.isEmpty() && first!=null && (direct.isEmpty() || first in direct)) add(Track("",first))
         }
-        if (tracks.isEmpty()) throw SourceError("作品页没有可用的公开音轨")
+        if (tracks.isEmpty()) throw SourceError(
+            if (rejectedSource) "音轨地址暂不支持或与作品信息不符，请稍后重试"
+            else "未在作品页找到公开音轨，请稍后重试或选择其他作品"
+        )
         val total=time(main.selectFirst("meta[itemprop=duration]")?.attr("content").orEmpty())
         val list=tracks.values.map { if (tracks.size==1 && it.seconds==0L) it.copy(seconds=total) else it }
         val work=Work("ha_"+code,name,canonical, tags=tags, seconds=total, rating=rating, tracks=list,
             publisher="HentaiASMR",origin=HentaiLinks.ORIGIN,labelVersion=ContentLabels.VERSION,
-            categories=ContentLabels.categories(name,tags),sample=ContentLabels.sample(name,tags),itemLabels=tags)
+            categories=ContentLabels.categories(name,tags),sample=ContentLabels.sample(name,tags),itemLabels=tags,sitePostId=post)
         if (!work.eligible) throw SiteExcluded()
         return work
     }
@@ -344,7 +355,7 @@ object HentaiParser {
         work.rating in setOf(Rating.ADULT, Rating.SITE) && work.tracks.size in 1..120 &&
         HentaiLinks.work(work.page)==work.page && work.id=="ha_"+HentaiLinks.id(work.page) &&
         ContentLabels.siteRating(work.title,work.itemLabels)==work.rating &&
-        work.tracks.all { HentaiLinks.media(it.url,work.page)==it.url && ContentLabels.siteRating(it.name,emptyList())!=Rating.UNKNOWN } &&
+        work.tracks.all { HentaiLinks.media(it.url,work.page,work.sitePostId)==it.url && ContentLabels.siteRating(it.name,emptyList())!=Rating.UNKNOWN } &&
         work.tracks.distinctBy { HentaiLinks.identity(it.url) }.size==work.tracks.size
 }
 

@@ -48,6 +48,50 @@ class HentaiTransferTest {
         http.newCall(req).execute().use { assertTrue(it.body!!.bytes().contentEquals(data)) }
         assertEquals(1,count.get())
     }
+    @Test fun verifiedStandaloneMp3CanSeekAndCannotRedirectToAnotherCode() {
+        val direct="https://cdn-otome.hentaiasmr.moe/pack1/RJ451.mp3"
+        val seen=AtomicInteger()
+        val http=client { req ->
+            assertEquals(page,req.header("Referer"))
+            assertEquals("bytes=1024-",req.header("Range"))
+            assertEquals("identity",req.header("Accept-Encoding"))
+            if (seen.incrementAndGet()==1) {
+                req.reply(data.copyOfRange(1024,data.size),206,range="bytes 1024-164999/165000")
+            } else req.reply(data,302,to=direct.replace("451.mp3","4510.mp3"))
+        }
+        val get=tagged().newBuilder().url(direct).header("Range","bytes=1024-").build()
+        http.newCall(get).execute().use { reply ->
+            assertEquals(206,reply.code)
+            assertArrayEquals(data.copyOfRange(1024,data.size),reply.body!!.bytes())
+        }
+        assertThrows(SourceError::class.java) { http.newCall(get).execute().close() }
+        assertEquals(2,seen.get())
+    }
+    @Test fun postBoundTrackSurvivesStreamingAndExplicitSaveWithoutAcceptingOtherEntries() {
+        val fileUrl="https://cdn16.hentaiasmr.moe/audio/82.mp3"
+        val calls=AtomicInteger()
+        val http=client { req ->
+            calls.incrementAndGet()
+            assertEquals(page,req.header("Referer"))
+            assertEquals(fileUrl,req.url.toString())
+            assertNull(req.header("Cookie"))
+            req.reply(data)
+        }
+        fun request(post:Long?)=Request.Builder().url(fileUrl)
+            .tag(HentaiRequest::class.java,HentaiRequest(page,post) { true }).build()
+        for (bad in listOf(null,83L)) {
+            assertThrows(SourceError::class.java) { http.newCall(request(bad)).execute().close() }
+            assertThrows(SourceError::class.java) { AudioTransfer(http,page,bad).download(fileUrl,file) }
+        }
+        assertThrows(SourceError::class.java) { http.newCall(Request.Builder().url(fileUrl).build()).execute().close() }
+        assertEquals(0,calls.get())
+        http.newCall(request(82)).execute().use { assertArrayEquals(data,it.body!!.bytes()) }
+        assertFalse(file.exists())
+        assertEquals(data.size.toLong(),AudioTransfer(http,page,82).download(fileUrl,file))
+        assertArrayEquals(data,file.readBytes())
+        assertEquals(2,calls.get())
+    }
+
     @Test fun languagePartnerSeesOnlyTheSiteOriginAndCannotChangeWork() {
         val file="https://raw.kiko-play-niptan.one/media/stream/hvdb/400-499/RJ451/mp3/01.mp3"
         val count=AtomicInteger()

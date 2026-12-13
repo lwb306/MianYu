@@ -46,9 +46,10 @@ class HentaiNetworkTest {
     @Test fun systemVpnMappingRequiresAnActiveVpnAndAnExactSiteHost() {
         val mapped="198.18.0.42"
         val via=resolver(mapped,vpn=true)
-        for(h in listOf(host,"www."+host,"cdn."+host,"cdn-otome."+host,"raw.kiko-play-niptan.one"))
+        for(h in listOf(host,"www."+host,"cdn."+host,"cdn-otome."+host,
+            "cdn3."+host,"cdn16."+host,"raw.kiko-play-niptan.one"))
             assertEquals(listOf(ip(mapped)),via.lookup(h))
-        for(h in listOf("example.org","mirror."+host,host+".example.org","cdn."+host+".","frp-cat.com"))
+        for(h in listOf("example.org","mirror."+host,"cdn4."+host,host+".example.org","cdn."+host+".","frp-cat.com"))
             assertThrows(UnknownHostException::class.java) { via.lookup(h) }
         assertFalse(PublicDns.allowed(ip(mapped)))
         val e=assertThrows(SiteAddressFailure::class.java) {resolver(mapped).lookup(host)}

@@ -121,6 +121,108 @@ class HentaiParserTest {
         assertEquals(mp3,b.tracks.single().url)
         assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail("""<a href="$mp3">ad</a>""")) }
     }
+    @Test fun standaloneCodeFileUsesTheWorkIdWithoutTheExtension() {
+        for (cdn in listOf("cdn","cdn-otome")) {
+            val dir="https://"+cdn+".hentaiasmr.moe/"+if (cdn=="cdn") "mf/71/audio/" else "pack1/"
+            val audio=dir+"RJ452.mp3"
+            val html="""<meta itemprop="contentURL" content="$audio">
+                <script>jwplayer("player").setup({file:"$audio",image:"cover.jpg"});</script>
+                <a id="tracking-url" class="button-track" href="/download/redirect">Download</a>"""
+            val work=HentaiParser.detail(page,detail(html))
+            assertEquals(audio,work.tracks.single().url)
+            assertEquals(4202L,work.tracks.single().seconds)
+            assertTrue(work.eligible && work.allowed(true) && !work.allowed(false))
+            assertEquals(audio,HentaiLinks.permittedRedirect(mp3,audio,true,page))
+            assertEquals(audio,HentaiParser.detail(page,detail(script(audio))).tracks.single().url)
+            assertEquals(audio,HentaiParser.detail(page,detail("""<audio src="$audio"></audio>""")).tracks.single().url)
+            assertEquals(audio,HentaiParser.detail(page,detail("""<meta itemprop="contentURL" content="$audio">""")).tracks.single().url)
+            val url=dir+"rJ452.MP3?v=1"
+            assertEquals(url,HentaiLinks.media(url,page))
+        }
+    }
+    @Test fun standaloneCodeIsCheckedExactlyIncludingZerosAlternateCodesAndRedirects() {
+        val dir="https://cdn-otome.hentaiasmr.moe/pack1/"
+        for (code in listOf("RJ00452","BJ452","VJ452","D_452")) {
+            val address=base+code.lowercase()+".html"
+            assertEquals(dir+code+".mp3",HentaiLinks.media(dir+code+".mp3",address))
+            assertNull(HentaiLinks.media(dir+code+".mp3",page))
+        }
+        for (bad in listOf("RJ45.mp3","RJ4520.mp3","RJ0452.mp3","RJ999-1.m4a","RJ452.txt.mp3","RJ452_extra.mp3",
+            "RJ452.mp3.exe","RJ452.mp4","RJ452%2F1.mp3","RJ452.html")) {
+            assertNull(bad,HentaiLinks.media(dir+bad,page))
+            assertNull(bad,HentaiLinks.permittedRedirect(mp3,dir+bad,true,page))
+        }
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail(script(dir+"RJ454.mp3"))) }
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail(script(mp3.replace("71/1","72/RJ452")))) }
+    }
+
+    @Test fun legacyPostFileRequiresItsOwnArticleEvenUnderMainAndAfterRestoring() {
+        val audio="https://cdn16.hentaiasmr.moe/audio/71.mp3"
+        val html=detail("""<meta itemprop="contentURL" content="$audio">
+            <script>jwplayer("player").setup({file:"$audio"});</script>
+            <div class="related"><article id="post-90"><audio src="$second"></audio></article></div>""")
+            .replace("<body>","<body><div id=primary><main>")
+            .replace("</body>","</main></div></body>")
+        val work=HentaiParser.detail(page,html)
+        assertEquals(71L,work.sitePostId)
+        assertEquals(audio,work.tracks.single().url)
+        val restored=codec.decodeFromString<Work>(codec.encodeToString(work))
+        assertEquals(work,restored)
+        assertTrue(restored.eligible)
+        assertFalse(restored.copy(sitePostId=null).eligible)
+        assertFalse(restored.copy(sitePostId=72).eligible)
+        assertFalse(restored.copy(tracks=listOf(Track("",audio.replace("71.","72.")))).eligible)
+        for (change in listOf("post-72","post-071","post-0","post-","section"))
+            assertThrows(SourceError::class.java) { HentaiParser.detail(page,html.replace("post-71",change)) }
+        assertThrows(SourceError::class.java) { HentaiParser.detail(page,html.replace("71.mp3","710.mp3")) }
+        val old=HentaiParser.detail(page,detail(script(mp3)))
+        val json=codec.encodeToString(old).replace(",\"sitePostId\":71","")
+        assertFalse("sitePostId" in json)
+        val previous=codec.decodeFromString<Work>(json)
+        assertNull(previous.sitePostId)
+        assertTrue(previous.eligible)
+        assertEquals(old.key(0),previous.key(0))
+    }
+
+    @Test fun numberedCdnsOnlyServeVerifiedDirectPlayerFormats() {
+        val codeFile="https://cdn3.hentaiasmr.moe/asmr/RJ452.mp3"
+        val postFile="https://cdn16.hentaiasmr.moe/audio/71.mp3"
+        for (file in listOf(codeFile,postFile)) {
+            val w=HentaiParser.detail(page,detail("""<script>jwplayer("p").setup({file:"$file"});</script>"""))
+            assertTrue(w.eligible)
+            assertEquals(file,w.tracks.single().url)
+            assertNull(HentaiLinks.media(file))
+            assertNull(HentaiLinks.media(file+"?x=1",page,71))
+            assertNull(HentaiLinks.media(file.replace(".mp3",".wav"),page,71))
+            assertNull(HentaiLinks.media(file.replace(".moe/",".moe.evil.test/"),page,71))
+            assertNull(HentaiLinks.permittedRedirect(mp3,file,true,page,71))
+            assertNull(HentaiLinks.permittedRedirect(file,mp3,true,page,71))
+        }
+        assertNull(HentaiLinks.media(postFile,page))
+        assertNull(HentaiLinks.media(postFile,page,7))
+        assertNull(HentaiLinks.media(postFile.replace("audio/","asmr/"),page,71))
+        assertNull(HentaiLinks.media(codeFile.replace("RJ452","RJ4520"),page,71))
+        assertNull(HentaiLinks.media(codeFile.replace("cdn3.","cdn4."),page,71))
+        assertNull(HentaiLinks.media(codeFile.replace("asmr/","audio/"),page,71))
+        assertNull(HentaiLinks.media(codeFile.replace("RJ452","71"),page,71))
+    }
+
+    @Test fun distinguishesEmptyPlayerFromRejectedSourceWithoutExposingUrls() {
+        val empty=assertThrows(SourceError::class.java) {
+            HentaiParser.detail(page,detail("""<a id="tracking-url" class="button-track" href="/download">Save</a>"""))
+        }
+        assertTrue(empty.message.orEmpty().contains("未在作品页找到公开音轨"))
+        val unsupported="https://other.example.org/audio/71.mp3"
+        for (source in listOf(script(unsupported),"""<audio src="$unsupported"></audio>""",
+            """<meta itemprop="contentURL" content="$unsupported">""",
+            """<script>jwplayer("p").setup({file:"$unsupported"});</script>""")) {
+            val error=assertThrows(SourceError::class.java) { HentaiParser.detail(page,detail(source)) }
+            assertTrue(error.message.orEmpty().contains("音轨地址暂不支持"))
+            assertFalse(error.message.orEmpty().contains("example.org"))
+        }
+        assertEquals(mp3,HentaiParser.detail(page,detail(script(unsupported,mp3))).tracks.single().url)
+    }
+
     @Test fun singleM4aPlayerIgnoresHtmlDownloadManagerWithDuplicateId() {
         val m4a="https://cdn.hentaiasmr.moe/oto/71/RJ452-1.m4a"
         val html="""<meta itemprop="contentURL" content="$m4a">

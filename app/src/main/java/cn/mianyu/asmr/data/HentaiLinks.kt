@@ -27,7 +27,10 @@ object HentaiLinks {
     private const val PARTNER = "raw.kiko-play-niptan.one"
     private val calendar = Regex("""\d{4}-\d{2}-\d{2}""")
     private val bucket = Regex("""\d{1,10}-\d{1,10}""")
-    private val audio = setOf("cdn.$ORIGIN", "cdn-otome.$ORIGIN")
+    private const val CODE_CDN = "cdn3.$ORIGIN"
+    private const val POST_CDN = "cdn16.$ORIGIN"
+    private val audio = setOf("cdn.$ORIGIN", "cdn-otome.$ORIGIN", CODE_CDN, POST_CDN)
+    private val directOnly = setOf(PARTNER, CODE_CDN, POST_CDN)
     private const val CODE = """(?:rj|bj|vj|d_)[0-9]{1,12}"""
     private val number=Regex(CODE,RegexOption.IGNORE_CASE)
     private val detail=Regex("""/($CODE)(?:-[^/?#\\]+)?\.html/?""", RegexOption.IGNORE_CASE)
@@ -111,11 +114,17 @@ object HentaiLinks {
                 url.page()==prior.page()+1
         }
     }
-    /** Some older language editions name a separate host in their player. Accept only the
-     * two observed player layouts, and bind the RJ path component to this exact work. */
-    fun media(value: String, page: String?=null): String? {
+    /** Only accept published player layouts. The post number and the RJ code are distinct. */
+    fun media(value: String, page: String?=null, post: Long?=null): String? {
         val url=resolve(value) ?: return null
-        if (url.host==PARTNER) {
+        if (url.host==POST_CDN) {
+            if (page?.let(::id)==null || post==null || post !in 1..999999999999L ||
+                url.query!=null || url.encodedPath!="/audio/$post.mp3") return null
+        } else if (url.host==CODE_CDN) {
+            val code=page?.let(::id) ?: return null
+            if (!code.startsWith("rj") || url.query!=null ||
+                !url.encodedPath.equals("/asmr/$code.mp3",true)) return null
+        } else if (url.host==PARTNER) {
             val code=page?.let(::id) ?: return null
             val pieces=url.pathSegments
             if (pieces.size !in 6..11 || pieces[0]!="media" || pieces[1]!="stream" ||
@@ -129,9 +138,14 @@ object HentaiLinks {
                 }) return null
         } else {
             if (url.host !in audio || !audioPath.matches(url.encodedPath)) return null
-            val file=url.pathSegments.last()
-            if (page!=null && file.startsWith("RJ",true) && !file.substringBefore('-').equals(id(page),true))
-                return null
+            val pieces=url.pathSegments
+            if (post!=null && pieces.size>=3 && pieces[1].all { it.isDigit() } &&
+                pieces[1]!=post.toString()) return null
+            // Both RJ123.mp3 and RJ123-1.m4a must match the full code, including leading zeros.
+            val stem=pieces.last().substringBeforeLast('.')
+            val claimed=stem.substringBefore('-')
+            if (page!=null && (claimed.startsWith("RJ",true) || number.matches(claimed)) &&
+                !claimed.equals(id(page),true)) return null
         }
         return SiteLinks.media(url.toString())
     }
@@ -139,11 +153,11 @@ object HentaiLinks {
     fun isCdn(url: HttpUrl) = url.host in audio || url.host==PARTNER
     fun referrer(url: HttpUrl,page: String?) = if (url.host==PARTNER) ROOT else page ?: ROOT
     fun identity(url: String) = url.substringBefore('?')
-    fun permittedRedirect(old: String, target: String, stream: Boolean, page: String?=null): String? {
+    fun permittedRedirect(old: String, target: String, stream: Boolean, page: String?=null, post: Long?=null): String? {
         val link=resolve(target,old)?.toString() ?: return null
         if (stream) {
-            if (old.toHttpUrlOrNull()?.host==PARTNER || link.toHttpUrlOrNull()?.host==PARTNER) return null
-            return media(link,page)
+            if (old.toHttpUrlOrNull()?.host in directOnly || link.toHttpUrlOrNull()?.host in directOnly) return null
+            return media(link,page,post)
         }
         val code=id(old)
         if (code!=null) return work(link)?.takeIf { id(it)==code }

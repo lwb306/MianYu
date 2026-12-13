@@ -15,13 +15,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Only internal requests can carry this tag. A URL in a custom feed cannot grant itself
  * the playback headers of a site work or make arbitrary requests with its referrer. */
-internal data class HentaiRequest(val page: String? = null, val active: () -> Boolean) {
+internal data class HentaiRequest(
+    val page: String? = null, val post: Long? = null, val active: () -> Boolean
+) {
     private val stream get() = page!=null
     fun execute(chain: Interceptor.Chain): Response {
         val original=chain.request()
         var address=original.url.toString()
         val metadata=!stream && HentaiLinks.isWeeklyMetadata(address)
-        if (original.method!="GET" || (if (stream) HentaiLinks.media(address,page)!=address || HentaiLinks.work(page!!)!=page
+        if (original.method!="GET" || (if (stream) HentaiLinks.media(address,page,post)!=address || HentaiLinks.work(page!!)!=page
             else !metadata && HentaiLinks.listing(address)!=address && HentaiLinks.work(address)!=address))
             throw SourceError("站点地址无效")
         repeat(4) {
@@ -43,7 +45,7 @@ internal data class HentaiRequest(val page: String? = null, val active: () -> Bo
             val reply=chain.proceed(request)
             if (!stream) return reply // Page redirects pass through the same pacing as every other page.
             if (reply.isRedirect) {
-                val target=reply.use { it.header("Location")?.let { loc -> HentaiLinks.permittedRedirect(address,loc,true,page) } }
+                val target=reply.use { it.header("Location")?.let { loc -> HentaiLinks.permittedRedirect(address,loc,true,page,post) } }
                 address=target ?: throw SourceError("音频跳转到了不支持的站点")
             } else {
                 try {

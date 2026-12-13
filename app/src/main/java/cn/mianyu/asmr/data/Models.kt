@@ -41,6 +41,8 @@ data class Work(
     // Only these labels were supplied by the recording itself. "tags" may contain a channel name.
     val itemLabels: List<String> = emptyList(),
     val itemKeywords: List<String> = emptyList(),
+    // Older saved works have no post ID. Never infer it from a media URL.
+    val sitePostId: Long? = null,
 ) {
     val builtIn get() = artwork >= 0
     val fromHentai get() = origin==HentaiLinks.ORIGIN

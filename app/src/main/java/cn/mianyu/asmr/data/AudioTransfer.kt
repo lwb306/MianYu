@@ -16,6 +16,7 @@ import okhttp3.Request
 class AudioTransfer(
     private val client: OkHttpClient,
     private val sitePage: String? = null,
+    private val sitePostId: Long? = null,
     // Supplied by the Android worker. Only existing free space is used; an offline save should
     // not evict unrelated applications' caches just to make room.
     private val availableSpace: (File) -> Long = { Long.MAX_VALUE },
@@ -47,7 +48,7 @@ class AudioTransfer(
                 .header("Accept-Encoding","identity")
                 .apply {
                     if (offset > 0) header("Range","bytes=$offset-").header("If-Range",lastTag)
-                    if (sitePage!=null) tag(HentaiRequest::class.java,HentaiRequest(sitePage,active))
+                    if (sitePage!=null) tag(HentaiRequest::class.java,HentaiRequest(sitePage,sitePostId,active))
                 }
                 .build()
             client.newCall(request).execute().use { response ->

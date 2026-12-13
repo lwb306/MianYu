@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 
 /** Local, neutral chart examples. No real works, site traffic, images or audio. */
 internal object RankingFixture {
+    const val singleUrl="https://cdn-otome.hentaiasmr.moe/pack1/RJ1714.wav"
     private fun row(n:Int,title:String,views:String,time:String,tag:String="") =
         """<article class="loop-video $tag" data-post-id="$n">
             <a href="/rj$n-soft.html" title="$title"><span class="views">$views</span>
@@ -48,7 +49,8 @@ internal object RankingFixture {
             <h2 class="entry-title">榉木轻敲 ASMR</h2>
             <article id="post-1714" class="category-asmr">
                 <meta itemprop="duration" content="PT1M">
-                <audio src="https://cdn.hentaiasmr.moe/mf/1714/1.wav" data-title="木块"></audio>
+                <meta itemprop="contentURL" content="$singleUrl">
+                <script>jwplayer("player").setup({file:"$singleUrl",title:"木块轻敲"});</script>
             </article>""".toResponseBody("text/html; charset=utf-8".toMediaType())
         if (url.toString()==HentaiLinks.weeklyMetadata((1714L..1718L).toList()))
             return posts.toResponseBody("application/json; charset=utf-8".toMediaType())
@@ -160,7 +162,20 @@ class HentaiRankingDeviceTest {
                 assertEquals(requests+1,app.siteRequests.get())
                 assertEquals("ha_rj1714",vm.selected?.id)
                 assertEquals("榉木轻敲 ASMR",vm.selected?.title)
-                scenario.onActivity { vm.dismissDetail() }
+                val item=requireNotNull(vm.selected)
+                assertEquals(RankingFixture.singleUrl,item.tracks.single().url)
+                assertEquals(media,app.siteMedia.get())
+                click("开始播放")
+                ui.waitUntil(timeoutMillis=20000) {
+                    app.playback.state.value.playing && app.playback.position.value>500
+                }
+                assertTrue(app.siteMedia.get()>media)
+                assertFalse(app.playback.state.value.offline)
+                assertEquals(0,app.invalidReferrer.get())
+                assertTrue(app.downloads.items.value.none { it.work.id==item.id })
+                capture("single")
+                scenario.onActivity { app.playback.close(); vm.showPlayer=false }
+                val afterMedia=app.siteMedia.get()
                 expect("12K 浏览")
                 assertEquals(1,vm.site.shelf.cards.first().rank)
                 app.siteFault=2
@@ -178,12 +193,13 @@ class HentaiRankingDeviceTest {
                 scenario.onActivity { vm.lock() }
                 SystemClock.sleep(2400)
                 assertEquals(last+1,app.siteRequests.get())
-                assertEquals(media,app.siteMedia.get())
+                assertEquals(afterMedia,app.siteMedia.get())
                 assertFalse(vm.site.visible)
                 assertTrue(vm.site.shelf.cards.isEmpty())
                 ui.onNodeWithText("排行榜").assertDoesNotExist()
             }
         } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { app.playback.close() }
             app.rankingFixture=false
             app.siteFault=0
             app.sessionUnlocked=false

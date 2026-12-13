@@ -115,9 +115,11 @@ class DeviceApp : MianYuApp() {
                     .toResponseBody("text/html; charset=utf-8".toMediaType())).build()
             }
             if (path.endsWith(".wav")) {
-                if (req.url.host=="cdn.hentaiasmr.moe") {
+                if (HentaiLinks.isCdn(req.url)) {
                     siteMedia.incrementAndGet()
-                    if (req.header("Referer")!=sitePage || req.header("Cookie")!=null ||
+                    val expected=if (rankingFixture && req.url.toString()==RankingFixture.singleUrl)
+                        HentaiLinks.ROOT+"rj1714-soft.html" else sitePage
+                    if (req.header("Referer")!=expected || req.header("Cookie")!=null ||
                         req.header("Accept-Encoding")!="identity") invalidReferrer.incrementAndGet()
                 }
                 hits.incrementAndGet()
