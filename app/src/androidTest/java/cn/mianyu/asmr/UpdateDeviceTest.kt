@@ -37,7 +37,7 @@ class UpdateDeviceTest {
     private fun digest(data:ByteArray)=MessageDigest.getInstance("SHA-256").digest(data)
         .joinToString("") { "%02x".format(it) }
     private val release by lazy {
-        Release(BuildConfig.APPLICATION_ID,version,"new-test","sample.apk",file.size.toLong(),
+        Release(BuildConfig.APPLICATION_ID,version,"1.7.2-preview","sample.apk",file.size.toLong(),
             digest(file),"断点续传和安装确认测试",listOf(
                 ReusableEntry("assets/sounds/chime.ogg",prefix.size.toLong(),sound.size.toLong(),digest(sound))))
     }

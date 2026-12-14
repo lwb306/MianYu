@@ -100,15 +100,15 @@ class SourceTest {
     @Test fun onlyUpdaterMayUseReleaseOrigin() {
         val base=BuildConfig.UPDATE_BASE
         val url=base+"update-"+BuildConfig.APPLICATION_ID+".json"
-        assertTrue(trustedUpdate(url.toHttpUrl()))
-        assertTrue(trustedUpdate((base+"mianyu-v1.apk").toHttpUrl()))
+        assertTrue(UpdateOrigin.initial(url.toHttpUrl()))
+        assertTrue(UpdateOrigin.initial(UpdateOrigin.apkUrl(base,Release(BuildConfig.APPLICATION_ID,2,"1.2.3","mianyu-v1.apk",10,"a".repeat(64))).toHttpUrl()))
         for (ref in listOf(base+"../other.apk",base+"test.apk?path=x",base+"test.apk#f",base+"e/a.apk",
             base+"other.json",base+"%2e%2e%2fother.apk","https://other.example.org/mianyu.apk"))
-            assertFalse(trustedUpdate(ref.toHttpUrl()))
+            assertFalse(UpdateOrigin.initial(ref.toHttpUrl()))
     }
 
-    @Test fun updaterRefusesEvenHttpsRedirects() {
-        val req=Request.Builder().url(BuildConfig.UPDATE_BASE+"app.apk").tag(NoRedirect::class.java,NoRedirect).build()
+    @Test fun updaterRefusesUnrelatedHttpsRedirects() {
+        val req=Request.Builder().url(BuildConfig.UPDATE_BASE+UpdateOrigin.manifest).tag(UpdateRequest::class.java,UpdateRequest).build()
         val client=OkHttpClient.Builder().followRedirects(false).addInterceptor(SourceInterceptor()).addInterceptor {
             Response.Builder().request(it.request()).protocol(Protocol.HTTP_1_1).code(302).message("redirect")
                 .header("Location","https://other.example.org/stolen.apk").body("".toResponseBody()).build()

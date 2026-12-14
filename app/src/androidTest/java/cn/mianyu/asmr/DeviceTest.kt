@@ -94,7 +94,7 @@ class DeviceApp : MianYuApp() {
             val path = req.url.encodedPath
             val builder = Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("Fixture")
             if (offline) throw IOException("Offline")
-            if (req.tag(NoRedirect::class.java)!=null)
+            if (req.tag(UpdateRequest::class.java)!=null)
                 return@addInterceptor updateReply?.invoke(req) ?: throw IOException("Missing update fixture")
             if (req.url.host==HentaiLinks.ORIGIN) {
                 lastSiteUrl=req.url.toString()

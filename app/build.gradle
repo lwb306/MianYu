@@ -8,7 +8,7 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
-def server = providers.gradleProperty('mianyuUpdateUrl').getOrElse('https://frp-cat.com:22297/updates-android/mianyu/')
+def server = providers.gradleProperty('mianyuUpdateUrl').getOrElse('https://github.com/lwb306/MianYu/releases/latest/download/')
 if (!(server ==~ /https:\/\/[a-zA-Z0-9.-]+(?::[1-9][0-9]{0,4})?(?:\/[A-Za-z0-9._~-]+)*\//)) {
     throw new GradleException('mianyuUpdateUrl must be an HTTPS directory ending with a slash')
 }
@@ -28,8 +28,8 @@ android {
         applicationId 'cn.mianyu.asmr'
         minSdk 26
         targetSdk 35
-        versionCode 12
-        versionName '1.7.0'
+        versionCode 13
+        versionName '1.7.1'
         buildConfigField 'String', 'UPDATE_BASE', '"' + server + '"'
         testInstrumentationRunner 'cn.mianyu.asmr.DeviceRunner'
         resourceConfigurations += ['zh', 'en']

@@ -1,6 +1,5 @@
 package cn.mianyu.asmr.data
 
-import cn.mianyu.asmr.BuildConfig
 import java.io.IOException
 import java.net.InetAddress
 import java.net.UnknownHostException
@@ -55,35 +54,26 @@ object PublicDns : Dns {
 }
 
 class SourceInterceptor : Interceptor {
+    private val updates = ReleaseRequests()
+
     override fun intercept(chain: Interceptor.Chain): Response {
         chain.request().tag(HentaiRequest::class.java)?.let { return it.execute(chain) }
         var next = chain.request().newBuilder().removeHeader("Referer").removeHeader("Authorization")
             .removeHeader("Cookie").header("User-Agent","MianYu/1.4 ASMR").build()
+        if (next.tag(UpdateRequest::class.java) != null)
+            return updates.execute(chain, next.newBuilder().removeHeader("Proxy-Authorization")
+                .header("User-Agent","MianYu-Android-Updater").build())
         for (i in 0..6) {
-            val update = next.tag(NoRedirect::class.java)!=null
-            if (update) {
-                if (!trustedUpdate(next.url)) throw SourceError("无效的更新地址")
-            } else if (!SiteLinks.valid(next.url)) throw SourceError("仅支持公共 HTTPS 地址")
+            if (!SiteLinks.valid(next.url)) throw SourceError("仅支持公共 HTTPS 地址")
             if (HentaiLinks.isCdn(next.url) || next.url.host==HentaiLinks.ORIGIN || next.url.host.endsWith("."+HentaiLinks.ORIGIN))
                 throw SourceError("请从独立站点入口访问")
             val result = chain.proceed(next)
             if (!result.isRedirect) return result
             val to = result.use { it.header("Location")?.let(next.url::resolve) }
-            if (to == null || !SiteLinks.valid(to) || next.tag(NoRedirect::class.java) != null)
+            if (to == null || !SiteLinks.valid(to))
                 throw SourceError("不支持的跳转地址")
             next = next.newBuilder().url(to).removeHeader("If-None-Match").build()
         }
         throw SourceError("链接跳转过多")
     }
 }
-
-/** Only the APK updater may use the dedicated server port. Feed URLs cannot opt in. */
-internal fun trustedUpdate(url: HttpUrl): Boolean {
-    val base = BuildConfig.UPDATE_BASE
-    if (!url.isHttps || url.query!=null || url.fragment!=null || !url.toString().startsWith(base)) return false
-    val name=url.toString().removePrefix(base)
-    return name=="update-"+BuildConfig.APPLICATION_ID+".json" ||
-        name.matches(Regex("""[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,120}\.apk"""))
-}
-
-object NoRedirect

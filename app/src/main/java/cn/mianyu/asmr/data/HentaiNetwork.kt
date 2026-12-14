@@ -14,15 +14,16 @@ import java.security.cert.CertificateException
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 
-/** Only the fixed site and its playback hosts can use the site's network policy. */
-internal class HentaiDns(
+/** A separate resolver per client. Only its fixed hosts can use synthetic DNS on an active VPN. */
+internal class FixedHostDns(
     private val system: Dns = Dns.SYSTEM,
+    private val fixedHost: (String) -> Boolean,
     private val vpnActive: () -> Boolean = { false }
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
         val addresses=system.lookup(hostname).distinct()
         if (addresses.isEmpty()) throw UnknownHostException()
-        if (!HentaiLinks.networkHost(hostname))
+        if (!fixedHost(hostname))
             return addresses.filter(PublicDns::allowed).ifEmpty { throw UnknownHostException() }
 
         val normal=addresses.filter { PublicDns.allowed(it) || publicNat64(it.address) }
@@ -60,7 +61,7 @@ internal class SiteHttpFailure(val status:Int, hint:String) : SourceError(hint)
 
 /** Keep the OS resolver, proxy and certificate verification. Leave RSS and updates alone. */
 internal fun OkHttpClient.forHentai(vpnActive:()->Boolean = { false }):OkHttpClient =
-    newBuilder().dns(HentaiDns(Dns.SYSTEM,vpnActive)).build()
+    newBuilder().dns(FixedHostDns(Dns.SYSTEM,HentaiLinks::networkHost,vpnActive)).build()
 
 internal fun IOException.siteRetryable():Boolean =
     (this is EOFException || this is SocketException) && this !is NoRouteToHostException &&

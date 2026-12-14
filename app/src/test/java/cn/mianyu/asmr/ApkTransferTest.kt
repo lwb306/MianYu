@@ -59,8 +59,8 @@ class ApkTransferTest {
     private fun transfer():ApkTransfer {
         val client=siteClient().newBuilder().addInterceptor { chain ->
             val req=chain.request()
-            assertSame(NoRedirect,req.tag(NoRedirect::class.java))
-            assertEquals(BuildConfig.UPDATE_BASE+release.file,req.url.toString())
+            assertSame(UpdateRequest,req.tag(UpdateRequest::class.java))
+            assertEquals(UpdateOrigin.apkUrl(BuildConfig.UPDATE_BASE,release),req.url.toString())
             assertEquals("identity",req.header("Accept-Encoding"))
             val range=req.header("Range")
             calls+=range

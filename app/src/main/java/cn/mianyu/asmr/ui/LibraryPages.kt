@@ -210,7 +210,8 @@ fun SettingsPage() {
                 if(vm.adultSection) "同步 R18 分区" else "同步全年龄分区",
                 vm.siteIssue?.message ?: syncSummary(vm.currentCatalog,vm.adultSection,vm.unlocked),
                 onClick={ if (!vm.loading) vm.refresh() })
-            SimpleRow(R.drawable.ic_history,"自动检查新版本","发现新版仅提示，确认后优先下载差异，安装时再次确认") {
+            val channel = if (BuildConfig.UPDATE_BASE == UpdateOrigin.LATEST) "GitHub" else "更新服务器"
+            SimpleRow(R.drawable.ic_history,"自动检查新版本","从"+channel+"检查版本，确认后优先下载差异，安装时再次确认") {
                 Switch(settings.checkUpdates,vm::automatic)
             }
             SimpleRow(R.drawable.ic_download,"检查版本更新",vm.updates.status,

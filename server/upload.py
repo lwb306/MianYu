@@ -3,10 +3,8 @@ import argparse
 import hashlib
 import json
 import re
-import ssl
 import subprocess
 import time
-import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -26,12 +24,7 @@ def fetch(url, limit, *, byte_range=None):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
-    handlers = [NoRedirect()]
-    if urllib.parse.urlsplit(url).netloc == "frp-cat.com:22297":
-        cert = Path(__file__).resolve().parents[1] / "app/src/main/res/raw/mianyu_updates.pem"
-        context = ssl.create_default_context(cafile=str(cert))
-        handlers.append(urllib.request.HTTPSHandler(context=context))
-    opener = urllib.request.build_opener(*handlers)
+    opener = urllib.request.build_opener(NoRedirect())
     headers = {"Cache-Control": "no-cache", "Accept-Encoding": "identity"}
     if byte_range is not None:
         start, end, total = byte_range

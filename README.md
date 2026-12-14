@@ -1,12 +1,21 @@
-# 眠屿 ASMR 1.7.0
+# 眠屿 ASMR 1.7.1
 
 原生 Android 音频播放器，适用于 Android 8.0 及以上。使用 Kotlin、Compose、Media3、OkHttp 和 WorkManager。支持收藏、续播、下载、导出、睡眠定时和分区锁定。
 
-## 1.7.0 增量更新与安装包瘦身
+## 下载安装
+
+**[从 GitHub Releases 获取最新签名 APK](https://github.com/lwb306/MianYu/releases/latest)**
+
+1. 首次安装或使用 1.7.0 及更早的预览版时，在最新版的 Assets 中选择以 `cn.mianyu.asmr.preview-` 开头、以 `.apk` 结尾的文件。
+2. 打开 APK，按 Android 提示安装。直接覆盖可以保留原来的收藏、下载和设置。请勿先卸载。
+3. 从 1.7.1 起，应用直接向 GitHub 检查后续更新。旧版的更新地址已停用，需要先手动升级一次。
+
+[历史安装包](https://github.com/lwb306/MianYu/releases/tag/archive-1.1.1-1.7.0)只用于归档。更新时请选择最新版。
+
+## 增量更新与安装包大小
 
 首次安装仍包含完整日译中模型、词表和 6 段内置声景。模型改为无损压缩，解压后与 1.6.1 的模型和词表逐字节相同。无需联网补齐资源。
 
-- **从 1.6.1 或更早的预览版升级**。旧更新器需要最后下载一次完整 APK。直接覆盖安装，保留收藏、收听记录、下载和设置。
 - **以后升级**。打开「我的 → 设置 → 检查版本更新」，先看「本次下载」的大小。确认后从已安装应用复用相同的大文件，只向服务器请求缺少的片段。即使跳过中间版本也可以匹配。未变的离线模型、词表、声景、插图和本地库均可复用。实际流量取决于新版本的改动。
 - **中断后继续**。点「暂停下载」或断网后，重新检查更新可接着下载。若已下载完成但取消了系统安装，下次检查时可直接继续安装。系统清理缓存后，应用会按现有文件重新计算下载大小。
 - **完整包与空间**。旧格式清单、没有可复用内容时会提前显示完整下载量。服务器不支持分段时会停止并提示。可重试，或手动选择「改用完整包」再确认下载。即使只传输少量差异，本机也需要临时保存一份完整 APK，并为系统安装留出空间。新版本启动时清理旧更新缓存。
@@ -93,11 +102,11 @@
 
 应用进入前台时检查更新。成功后 6 小时内不重复自动检查，同一进程请求失败后 10 分钟内不自动重试。「我的 → 设置 → 检查版本更新」立即检查。「自动检查新版本」开关只控制版本检查。高版本出现时可选「稍后」或「下载更新」。确认下载后核验大小、SHA-256、包名、版本号、版本名称和 Android 签名。通过后由系统安装器请求确认。用户可暂停下载，不会静默安装。
 
-默认地址为 https://frp-cat.com:22297/updates-android/mianyu/ 。只发布已签名的 APK 和相应渠道的版本清单。更新客户端仅在该主机和端口使用经过 SSH 核对的公开 TLS 证书与公钥绑定，保留 HTTPS 主机名校验，禁止更新重定向。其他 RSS 与媒体请求使用系统信任库。普通浏览器可能不信任服务器的自签证书。首次安装请使用交付的本地 APK，无需给系统添加根证书。后续若更换证书或域名，应在旧端点可用时先发布迁移版本。证书在 app/src/main/res/raw/mianyu_updates.pem，更新核对用例见 UpdateTrustTest.kt。
+版本清单位于 [GitHub Releases 的最新预览版附件](https://github.com/lwb306/MianYu/releases/latest/download/update-cn.mianyu.asmr.preview.json)。下载 APK 时，客户端根据版本名称固定到 `v<versionName>` 标签，后续发布不会改变正在下载的文件。应用使用系统 HTTPS 验证，只接受本仓库的版本路径和 GitHub 为本仓库生成的临时附件地址。临时地址仅在内存中短时复用，失效后可重新获取。无需 GitHub 登录或导入证书。自定义更新目录仍然禁止重定向。
 
 | 渠道 | 应用 ID | 安装与更新 |
 | --- | --- | --- |
-| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1、1.2.0、1.3.0、1.4.0、1.4.1、1.5.0、1.6.0 和 1.6.1 预览版覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
+| 预览版 | cn.mianyu.asmr.preview | 当前公开更新渠道。可从 1.1.1 至 1.7.0 的预览版手动覆盖升级。用独立密钥签名，可与旧正式版并存。两者不共享数据。 |
 | 正式版 | cn.mianyu.asmr | 需用 1.0.0 原私钥签名后发布。未签名产物不能安装。旧版没有新版本检查模块，升级到本版需先手动安装一次。 |
 | 调试版 | cn.mianyu.asmr.debug | 用于测试，默认关闭自动版本检查。 |
 
@@ -116,25 +125,53 @@ Mac 或 Linux 用 ./gradlew 代替 .\gradlew.bat。首次构建需联网获取�
 
 ## 发布应用更新
 
-每次发布先递增 app/build.gradle 的 versionCode 并修改 versionName。当前版本代码是 12。重新构建、签名、测试后，才执行上传。部署脚本只向独立子目录传输已签名 APK 和 JSON，不上传源码、签名备份、音频和测试记录。用户在下次版本检查时收到提示。服务器不会自动编译新版本。
+当前版本代码为 13。发布下一个预览版时先提高 `app/build.gradle` 的 `versionCode` 和 `versionName`，提交并推送经过测试的源码。保留独立的签名备份和对应版本的 R8 映射。不要将密钥、签名备份或访问凭据放入仓库和 Release 附件。
 
 预览签名脚本使用 Windows DPAPI。将初次预览版交付的 preview.dpapi 放在工程外，保留创建它的 Windows 用户配置。备份不可在其他账户直接使用。不要把它随源码或 APK 分发。脚本的 -Create 只用于全新身份，已有渠道更新不能重新创建签名。不要将密码粘贴到命令或聊天中。
 
-以下为发布示例。请将 update-host、服务器目录及更新地址替换成实际配置，确保更新地址与所构建的客户端一致。
+### 发布到 GitHub Releases
+
+以下示例使用 PowerShell、Python 3.10+ 和已登录的 [GitHub CLI](https://cli.github.com/manual/gh_release_create)。在目标提交的干净工作目录中执行。先创建草稿，并核对上传结果。每个版本的 APK 文件名、版本标签和清单由签名产物决定，不能重用已有版本号。
 
 ~~~powershell
+$ErrorActionPreference = 'Stop'
+$repo = 'lwb306/MianYu'
+$notes = '填写本次实际改动'
 .\gradlew.bat assemblePreview
+if ($LASTEXITCODE) { throw 'Build failed' }
 .\tools\sign-preview.ps1 -Backup 'D:\private\preview.dpapi' -Unsigned '.\app\build\outputs\apk\preview\app-preview-unsigned.apk' -Output '.\next-preview.apk'
-python server/upload.py next-preview.apk --root .\staging --host update-host --directory D:/www/updates-android/mianyu --base https://updates.example.org/updates-android/mianyu/ --build-tools "$env:ANDROID_HOME\build-tools\35.0.0" --notes "填写本次实际改动"
+python server/publish.py next-preview.apk --root .\staging --notes $notes
+if ($LASTEXITCODE) { throw 'APK verification failed' }
+$meta = '.\staging\public\update-cn.mianyu.asmr.preview.json'
+$m = Get-Content -Raw -Encoding utf8 -LiteralPath $meta | ConvertFrom-Json
+$asset = Join-Path '.\staging\public' $m.file
+$tag = 'v' + $m.versionName
+$head = git rev-parse HEAD
+if ($LASTEXITCODE -or $head -notmatch '^[0-9a-f]{40}$') { throw 'Missing commit' }
+gh release create $tag $asset $meta --repo $repo --target $head --draft --title "眠屿 $($m.versionName)" --notes $notes
+if ($LASTEXITCODE) { throw 'Check the draft before continuing' }
+$remote = gh release view $tag --repo $repo --json assets,isDraft | ConvertFrom-Json
+if (!$remote.isDraft -or $remote.assets.Count -ne 2) { throw 'Unexpected draft contents' }
+foreach ($path in @($asset,$meta)) {
+    $name = Split-Path $path -Leaf
+    $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $match = @($remote.assets | Where-Object { $_.name -ceq $name -and $_.digest -ceq "sha256:$sha" })
+    if ($match.Count -ne 1) { throw "Check GitHub digest for $name" }
+}
+gh release edit $tag --repo $repo --draft=false --latest
+if ($LASTEXITCODE) { throw 'Check the release on GitHub' }
+python server/verify_github.py $meta
 ~~~
 
-发布主机需要 Python 3.10+、Windows OpenSSH 和已验证主机密钥的 SSH 别名 update-host。先在本地用 server/publish.py 检查 APK 签名证书、对齐、包名和版本。server/upload.py 会调用同一检查，再向已存在的独立目录上传，逐个核对远端文件哈希，外网回读并校验 APK 后再检测分段下载，全部成功才原子替换清单。禁止降低版本或同一版本号替换内容。发布工具的首个参数可换成原密钥签名的正式版。每次妥善保存对应版本的 R8 mapping.txt 以供崩溃排查。
+本仓库的 Latest 指向公开预览渠道。历史归档不设为 Latest。发布前始终比较线上版本代码，只有新版本才可设为 Latest。发布后使用匿名 HTTPS 回读当前清单、签名 APK 和分段响应。更新有误时将 Latest 恢复到上一份经过验证的 GitHub 发布记录，修正后递增版本号重新发布。
+
+如果自行托管，构建时可使用 `-PmianyuUpdateUrl=https://updates.example.org/mianyu/` 指定独立 HTTPS 目录。`server/upload.py` 仅供采用系统信任证书的 Windows 自托管环境使用。当前预览渠道完全使用 GitHub Releases。
 
 ### 增量发布原理
 
 `server/publish.py` 在签名、对齐和渠道校验之后分析最终 APK。清单的可选 `reuse` 数组记录可直接复用的 ZIP 条目名、签名包内数据的字节偏移、长度和 SHA-256。只采用 `assets/`、`lib/`、`res/` 下至少 64 KiB 的 ZIP_STORED 条目，优先保留最大的 48 项，整份清单限制为 16 KiB，兼容旧客户端。保持构建工具链、模型打包参数及资源路径稳定，可以提高跨版本复用率。
 
-服务器只需要保存完整的签名 APK 和对应清单，支持 HTTPS 单区间 `Range` 请求并返回精确的 `206 Content-Range`。不要对 APK 做二次传输压缩或重定向。无需保留旧 APK 来生成逐版本补丁。发布时会从包中段和尾部抽查响应，失败则保留原有清单。
+GitHub Releases 只需要保存完整的签名 APK 和对应清单。增量下载使用 HTTPS 单区间 `Range` 请求和精确的 `206 Content-Range` 响应。复用本机资源时无需生成逐版本补丁。若网络代理不支持分段，可由用户明确切换到完整下载。
 
 应用只在发现更高版本后读取本机 APK。校验匹配条目的路径、大小和 SHA-256，在本机计算缺少的字节范围。更新缓存以目标版本和完整 SHA-256 隔离。应用按目标偏移顺序写入临时文件，拼入命中的条目和下载片段，最后重新核验完整 APK 和签名再交给 Android。更新服务器只收到清单与 APK 请求，不接收设备上的音频或使用记录。
 
@@ -150,4 +187,4 @@ python server/upload.py next-preview.apk --root .\staging --host update-host --d
 
 原签名证书的 SHA-256 为 012b3dd09dc06aea23e49c8d6b537f1c6407d65c40e4d46675fd3772e4e81a3f。预览签名证书的 SHA-256 为 1264cb97cf8ddd90930f233f7771a8ac73911a7678ffa3c51097bcd7802250e9。签名与服务器 TLS 证书用途不同。用错误身份签名会导致现有用户无法覆盖安装。
 
-默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/ApkTransfer.kt 负责增量重建和升级续传，data/AudioTransfer.kt 实现音频断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。data/HentaiNetwork.kt 处理站点专用地址过滤和异常提示。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。
+默认订阅在 app/src/main/assets/sources.json。核心源代码在 app/src/main/java/cn/mianyu/asmr。data/Source.kt 负责 RSS 解析，data/Asmr.kt 筛选声音类型及排除节目，data/Classification.kt 识别单集分级和主题，data/CatalogSync.kt 独立刷新两个分区，data/Updates.kt 处理版本检查与校验，data/UpdateOrigin.kt 限定更新请求和临时下载链接，data/ApkTransfer.kt 负责增量重建和升级续传，data/AudioTransfer.kt 实现音频断点续传。HentaiBrowser.kt 管理站点访问、分页和缓存，ui/HentaiPage.kt 提供独立入口界面，data/HentaiLinks.kt、data/HentaiParser.kt 和 data/HentaiSource.kt 分别负责站点链接规则、页面解析和受限网络请求。data/HentaiNetwork.kt 处理站点专用地址过滤和异常提示。HentaiDeviceTest.kt 通过本地样本验证访问确认、下载、播放、音轨重排、断网与锁定。第三方许可保留在 app/src/main/assets/licenses。

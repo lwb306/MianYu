@@ -148,7 +148,7 @@ internal class ApkTransfer(
         val first=span.start
         val last=span.end-1
         val range=span.length!=update.size
-        val request=Request.Builder().url(base+update.file).tag(NoRedirect::class.java,NoRedirect)
+        val request=Request.Builder().url(UpdateOrigin.apkUrl(base,update)).tag(UpdateRequest::class.java,UpdateRequest)
             .header("Accept-Encoding","identity")
             .apply { if (range) header("Range","bytes="+first+"-"+last) }.build()
         val call=client.newCall(request)

@@ -11,41 +11,12 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import cn.mianyu.asmr.BuildConfig
 import cn.mianyu.asmr.MianYuApp
-import cn.mianyu.asmr.R
-import java.io.InputStream
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
-import okhttp3.CertificatePinner
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
+import cn.mianyu.asmr.SiteNetwork
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import okhttp3.Request
-
-/** The update origin uses a self-signed leaf. This client has a single verified trust
- * anchor and public-key pin. Keep platform hostname checks, and never change RSS trust. */
-internal fun updateClient(source: OkHttpClient, base: String, certificate: () -> InputStream): OkHttpClient {
-    val origin=base.toHttpUrl()
-    require(origin.isHttps)
-    if (origin.host!="frp-cat.com" || origin.port!=22297) return source
-    val leaf=certificate().use { CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate }
-    leaf.checkValidity()
-    val store=KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-        load(null,null)
-        setCertificateEntry("mianyu-updates",leaf)
-    }
-    val factory=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-    val trust=factory.trustManagers.filterIsInstance<X509TrustManager>().single()
-    val ssl=SSLContext.getInstance("TLS").apply { init(null,arrayOf(trust),null) }
-    val pins=CertificatePinner.Builder().add(origin.host,CertificatePinner.pin(leaf)).build()
-    return source.newBuilder().sslSocketFactory(ssl.socketFactory,trust).certificatePinner(pins).build()
-}
 
 @Serializable
 data class Release(
@@ -71,7 +42,7 @@ data class Release(
 
 class UpdateController(private val app: MianYuApp,private val scope: CoroutineScope) {
     private val base = BuildConfig.UPDATE_BASE
-    private val client by lazy { updateClient(app.http,base) { app.resources.openRawResource(R.raw.mianyu_updates) } }
+    private val client by lazy { app.http.forUpdates(base) { app.siteNetwork()==SiteNetwork.VPN } }
     var status by mutableStateOf("当前版本 ${BuildConfig.VERSION_NAME}")
         private set
     var prompt by mutableStateOf(false)
@@ -93,7 +64,8 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
     }
 
     private fun Exception.updateMessage()=when (this) {
-        is java.net.UnknownHostException -> "无法连接更新服务器，请检查网络"
+        is java.net.UnknownHostException, is java.net.SocketTimeoutException, is java.net.ConnectException ->
+            if (base==UpdateOrigin.LATEST) "无法连接 GitHub，请检查网络或系统代理" else "无法连接更新服务器，请检查网络"
         is android.content.ActivityNotFoundException -> "无法打开系统安装器，安装包已保留"
         else -> friendly()
     }
@@ -127,13 +99,14 @@ class UpdateController(private val app: MianYuApp,private val scope: CoroutineSc
         job=scope.launch {
             try {
                 val candidate=withContext(Dispatchers.IO) {
-                    val url=base+"update-"+BuildConfig.APPLICATION_ID+".json"
-                    val call=client.newCall(Request.Builder().url(url).tag(NoRedirect::class.java,NoRedirect).build())
-                    call.timeout().timeout(20,TimeUnit.SECONDS)
+                    val url=base+UpdateOrigin.manifest
+                    val call=client.newCall(Request.Builder().url(url).tag(UpdateRequest::class.java,UpdateRequest)
+                        .header("Cache-Control","no-cache").build())
+                    call.timeout().timeout(40,TimeUnit.SECONDS)
                     call.execute().use { res ->
                         if (res.code==404) throw SourceError("此服务器尚未发布当前渠道的版本")
                         val body=res.body ?: throw SourceError("版本清单为空")
-                        if (res.code!=200 || body.source().request(16385)) throw SourceError("无法读取版本清单")
+                        if (res.code!=200 || body.contentLength()>16384L || body.source().request(16385)) throw SourceError("无法读取版本清单")
                         codec.decodeFromString<Release>(body.string()).also { it.validate(BuildConfig.APPLICATION_ID) }
                     }
                 }

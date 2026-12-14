@@ -18,9 +18,9 @@ class HentaiNetworkTest {
     private val host=HentaiLinks.ORIGIN
     private fun ip(s:String)=InetAddress.getByName(s)
     private fun resolver(vararg address:String, vpn:Boolean=false) =
-        HentaiDns(object: Dns {
+        FixedHostDns(object: Dns {
             override fun lookup(hostname:String) = address.map(::ip)
-        }) { vpn }
+        },HentaiLinks::networkHost) { vpn }
     private val v6="2606:4700:4700::1111"
     private val v4="1.1.1.1"
 
@@ -62,7 +62,7 @@ class HentaiNetworkTest {
         val base=siteClient()
         val dedicated=base.forHentai()
         assertSame(PublicDns,base.dns)
-        assertTrue(dedicated.dns is HentaiDns)
+        assertTrue(dedicated.dns is FixedHostDns)
         assertSame(base.hostnameVerifier,dedicated.hostnameVerifier)
         assertSame(base.sslSocketFactory,dedicated.sslSocketFactory)
         assertSame(base.proxySelector,dedicated.proxySelector)
