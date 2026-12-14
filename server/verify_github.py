@@ -1,8 +1,11 @@
 """Anonymous post-publish checks for the preview channel. Never follow arbitrary redirects."""
 import hashlib
+import http.client
 import json
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -43,23 +46,49 @@ def fetch(tag, name, total, span=None):
     tagged = RELEASES + "download/" + tag + "/" + name
     url = LATEST + name if name == META else tagged
     headers = {"Cache-Control": "no-cache", "Accept-Encoding": "identity", "User-Agent": "MianYu-Release-Check"}
-    expected = total
-    if span is not None:
-        first, last = span
-        require(0 <= first <= last < total, "Invalid range")
-        headers["Range"] = f"bytes={first}-{last}"
-        expected = last - first + 1
-    opener = urllib.request.build_opener(AssetRedirect(tagged))
-    with opener.open(urllib.request.Request(url, headers=headers), timeout=120) as reply:
-        require(reply.headers.get("Content-Encoding", "identity").lower() == "identity", "Encoded content")
-        if span is not None:
-            require(reply.status == 206 and reply.headers.get("Content-Range") == f"bytes {first}-{last}/{total}",
-                    "Range verification failed")
-        else:
-            require(reply.status == 200, "Download failed")
-        data = reply.read(expected + 1)
-        require(len(data) == expected, "Unexpected response size")
-        return data
+    first, last = (0, total - 1) if span is None else span
+    require(0 <= first <= last < total <= 268435456, "Invalid range")
+    expected = last - first + 1
+    received = bytearray()
+    for attempt in range(6):
+        # A moving manifest must be read in one response. Only the pinned APK is resumable.
+        if name == META:
+            received.clear()
+        offset = first + len(received)
+        ranged = span is not None or offset > 0
+        if ranged:
+            headers["Range"] = f"bytes={offset}-{last}"
+        opener = urllib.request.build_opener(AssetRedirect(tagged))
+        try:
+            with opener.open(urllib.request.Request(url, headers=headers), timeout=90) as reply:
+                require(reply.headers.get("Content-Encoding", "identity").lower() == "identity", "Encoded content")
+                if ranged:
+                    require(reply.status == 206 and
+                            reply.headers.get("Content-Range") == f"bytes {offset}-{last}/{total}",
+                            "Range verification failed")
+                else:
+                    require(reply.status == 200, "Download failed")
+                length = reply.headers.get("Content-Length")
+                require(length is None or int(length) == last + 1 - offset, "Unexpected content length")
+                while True:
+                    block = reply.read(min(65536, expected - len(received) + 1))
+                    if not block:
+                        break
+                    received.extend(block)
+                    require(len(received) <= expected, "Response too large")
+                if len(received) == expected:
+                    return bytes(received)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (408, 500, 502, 503, 504):
+                raise
+            exc.close()
+        except (OSError, http.client.IncompleteRead):
+            if len(received) == expected:
+                raise
+        if attempt < 5:
+            print(f"Retrying {name} after {len(received)} of {expected} bytes", flush=True)
+            time.sleep(attempt + 1)
+    raise ValueError(f"Incomplete download of {name} after six attempts")
 
 
 def verify(path):

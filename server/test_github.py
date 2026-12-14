@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -32,6 +33,47 @@ class GitHubPublicationTest(unittest.TestCase):
             self.assertRaises(ValueError, fetch, "../unknown", META, 8)
             self.assertRaises(ValueError, fetch, self.tag, "not-a-release.apk", 8)
             op.assert_not_called()
+
+    @staticmethod
+    def reply(data, status=200, content_range=None):
+        result = io.BytesIO(data)
+        result.headers = {"Content-Range": content_range}
+        result.status = status
+        return result
+
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_incomplete_package_resumes_from_exact_prefix(self, op, sleep):
+        request = op.return_value.open
+        request.side_effect = [self.reply(b"abc"), self.reply(b"def", 206, "bytes 3-5/6")]
+        self.assertEqual(fetch(self.tag, "cn.mianyu.asmr.preview-13-abcdef123456.apk", 6), b"abcdef")
+        self.assertEqual([call.args[0].get_header("Range") for call in request.call_args_list],
+                         [None, "bytes=3-5"])
+        sleep.assert_called_once()
+
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_interrupted_recheck_does_not_mix_manifests(self, op, sleep):
+        request = op.return_value.open
+        request.side_effect = [self.reply(b"old"), self.reply(b"newest")]
+        self.assertEqual(fetch(self.tag, META, 6), b"newest")
+        self.assertIsNone(request.call_args.args[0].get_header("Range"))
+
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_no_silent_restart_or_different_range(self, op, sleep):
+        name = "cn.mianyu.asmr.preview-13-abcdef123456.apk"
+        for bad in [self.reply(b"abcdef"), self.reply(b"cdef", 206, "bytes 2-5/6"),
+                    self.reply(b"defg", 206, "bytes 3-5/6")]:
+            op.return_value.open.side_effect = [self.reply(b"abc"), bad]
+            self.assertRaises(ValueError, fetch, self.tag, name, 6)
+
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_repeated_interruption_has_a_limit(self, op, sleep):
+        op.return_value.open.side_effect = [self.reply(b"") for _ in range(6)]
+        self.assertRaises(ValueError, fetch, self.tag, META, 6)
+        self.assertEqual(op.return_value.open.call_count, 6)
 
     def test_all_checks_and_corruption(self):
         data = bytes(range(256))
