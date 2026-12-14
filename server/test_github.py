@@ -75,6 +75,27 @@ class GitHubPublicationTest(unittest.TestCase):
         self.assertRaises(ValueError, fetch, self.tag, META, 6)
         self.assertEqual(op.return_value.open.call_count, 6)
 
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_progress_across_more_than_six_connections(self, op, sleep):
+        name = "cn.mianyu.asmr.preview-13-abcdef123456.apk"
+        data = bytes(range(32))
+        request = op.return_value.open
+        request.side_effect = [self.reply(data[:4])] + [
+            self.reply(data[i:i+4], 206, f"bytes {i}-31/32") for i in range(4, 32, 4)]
+        self.assertEqual(fetch(self.tag, name, len(data)), data)
+        self.assertEqual(request.call_count, 8)
+        self.assertEqual(request.call_args.args[0].get_header("Range"), "bytes=28-31")
+
+    @patch("verify_github.time.sleep")
+    @patch("verify_github.urllib.request.build_opener")
+    def test_stalled_package_remains_bounded_after_progress(self, op, sleep):
+        name = "cn.mianyu.asmr.preview-13-abcdef123456.apk"
+        request = op.return_value.open
+        request.side_effect = [self.reply(b"ab")] + [self.reply(b"", 206, "bytes 2-31/32") for _ in range(6)]
+        self.assertRaisesRegex(ValueError, "2 of 32 bytes", fetch, self.tag, name, 32)
+        self.assertEqual(request.call_count, 7)
+
     def test_all_checks_and_corruption(self):
         data = bytes(range(256))
         digest = hashlib.sha256(data).hexdigest()

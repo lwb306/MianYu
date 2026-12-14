@@ -50,7 +50,10 @@ def fetch(tag, name, total, span=None):
     require(0 <= first <= last < total <= 268435456, "Invalid range")
     expected = last - first + 1
     received = bytearray()
-    for attempt in range(6):
+    # Poor links may deliver a few MiB on each connection. Count stalls separately
+    # from useful progress, while still bounding the total number of connections.
+    stalls = 0
+    for attempt in range(64):
         # A moving manifest must be read in one response. Only the pinned APK is resumable.
         if name == META:
             received.clear()
@@ -85,10 +88,13 @@ def fetch(tag, name, total, span=None):
         except (OSError, http.client.IncompleteRead):
             if len(received) == expected:
                 raise
-        if attempt < 5:
-            print(f"Retrying {name} after {len(received)} of {expected} bytes", flush=True)
-            time.sleep(attempt + 1)
-    raise ValueError(f"Incomplete download of {name} after six attempts")
+        progressed = name != META and len(received) > offset - first
+        stalls = 0 if progressed else stalls + 1
+        if stalls >= 6 or attempt == 63:
+            break
+        print(f"Retrying {name} after {len(received)} of {expected} bytes", flush=True)
+        time.sleep(max(1, stalls))
+    raise ValueError(f"Incomplete download of {name}: {len(received)} of {expected} bytes")
 
 
 def verify(path):
